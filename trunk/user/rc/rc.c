@@ -45,6 +45,10 @@
 #include <ralink_priv.h>
 #include <gpioutils.h>
 
+#if defined (BOARD_RM2100)
+void ng_rm2100_mac_fixup(void);	/* ng-port: rm2100 mac */
+#endif
+
 extern struct nvram_pair router_defaults[];
 
 /* static values */
@@ -713,6 +717,10 @@ init_router(void)
 	get_eeprom_params();
 
 	nvram_convert_misc_values();
+
+#if defined (BOARD_RM2100)
+	ng_rm2100_mac_fixup();	/* ng-port: rm2100 mac */
+#endif
 
 	init_gpio_leds_buttons();
 

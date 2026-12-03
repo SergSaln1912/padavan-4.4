@@ -162,7 +162,7 @@ static const struct cc_t {
 inline int
 get_wired_mac_is_single(void)
 {
-#if defined (BOARD_N14U) || defined (BOARD_N11P) || defined (BOARD_MZ_R13) || defined (BOARD_MZ_R13P) || defined (BOARD_CR660x) || defined (BOARD_Q20) || defined (BOARD_RM2100) || defined (BOARD_RE_CP_02) || defined (BOARD_T6M)
+#if defined (BOARD_N14U) || defined (BOARD_N11P) || defined (BOARD_MZ_R13) || defined (BOARD_MZ_R13P) || defined (BOARD_CR660x) || defined (BOARD_Q20) || defined (BOARD_RE_CP_02) || defined (BOARD_T6M)
 	return 1;
 #else
 	return 0;
@@ -176,8 +176,10 @@ get_wired_mac_e2p_offset(int is_wan)
 	return 0x018E;
 #elif defined (BOARD_MZ_R13) || defined (BOARD_MZ_R13P) || defined (BOARD_MIR3G)
 	return 0xe000;
-#elif defined (BOARD_RM2100) || defined (BOARD_NEWIFI) 
-	return 0xe006;	
+#elif defined (BOARD_RM2100)
+	return (is_wan) ? 0xe006 : 0xe000;	/* ng-port: rm2100 mac - LAN 0xE000, WAN 0xE006 */
+#elif defined (BOARD_NEWIFI)
+	return 0xe006;
 #elif defined (BOARD_CR660x) || defined (BOARD_Q20) || defined (BOARD_RE_CP_02) || defined (BOARD_T6M)
 	return 0x3FFFA;
 #else
@@ -1743,3 +1745,56 @@ get_apcli_connected(const char *ifname)
 }
 
 
+
+#if defined (BOARD_RM2100)
+/* ng-port: rm2100 mac
+ * Before this fix both LAN and WAN were read from offset 0xE006 (factory WAN)
+ * and WAN was built as LAN|0x03, i.e. it took the 5GHz radio MAC. Now each
+ * address comes from its own cell: LAN = 0xE000, WAN = 0xE006.
+ * Wrong values written by the old code are corrected once (nvram ng_rm2100_mac). */
+void ng_rm2100_mac_fixup(void)
+{
+	unsigned char lan[6], wan[6], wan3[6], zero[6];
+	char s_lan[18], s_wan[18], s_wan3[18];
+	int old_bug;
+
+	memset(zero, 0, sizeof(zero));
+
+	if (flash_mtd_read(MTD_PART_NAME_FACTORY, 0xe000, lan, ETHER_ADDR_LEN) < 0)
+		return;
+	if (flash_mtd_read(MTD_PART_NAME_FACTORY, 0xe006, wan, ETHER_ADDR_LEN) < 0)
+		return;
+
+	/* no factory addresses - do not touch anything */
+	if (!memcmp(lan, zero, sizeof(lan)) || !memcmp(wan, zero, sizeof(wan)))
+		return;
+	if ((lan[0] == 0xff && lan[1] == 0xff) || (wan[0] == 0xff && wan[1] == 0xff))
+		return;
+
+	memcpy(wan3, wan, sizeof(wan3));
+	wan3[5] |= 0x03;
+
+	ether_etoa(lan, s_lan);
+	ether_etoa(wan, s_wan);
+	ether_etoa(wan3, s_wan3);
+
+	/* same address in both cells - unexpected layout, leave it alone */
+	if (!strcasecmp(s_lan, s_wan))
+		return;
+
+	old_bug = (!strcasecmp(nvram_safe_get("lan_hwaddr"), s_wan) ||
+		   !strcasecmp(nvram_safe_get("wan_hwaddr"), s_wan3));
+	if (!old_bug)
+		return;	/* values were not produced by the old code - user choice */
+
+	nvram_set("lan_hwaddr", s_lan);
+	nvram_set("wan_hwaddr", s_wan);
+
+	if (!nvram_match("ng_rm2100_mac", "1")) {
+		nvram_set("ng_rm2100_mac", "1");
+		nvram_commit();
+	}
+
+	logmessage(LOGNAME, "RM2100: MAC fixed (LAN %s, WAN %s)", s_lan, s_wan);
+}
+#endif

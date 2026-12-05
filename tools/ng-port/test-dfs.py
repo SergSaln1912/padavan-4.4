@@ -70,8 +70,10 @@ def make_tree(root, text=FIXTURE):
     return p
 
 
-def run(root):
+def run(root, **extra):
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    env.pop("NG_AUTO_SKIP", None)
+    env.update(extra)
     return subprocess.run([sys.executable, PATCH, root], capture_output=True, text=True,
                           encoding="utf-8", errors="replace", env=env)
 
@@ -125,6 +127,16 @@ def main():
             fails.append("повторный запуск что-то изменил:\n%s" % r2.stdout.strip())
         if open(p, encoding="utf-8").read() != text:
             fails.append("файл изменился при повторном запуске")
+
+        # свой список исключений: автовыбор только на 36-48
+        strict_tree = os.path.join(tmp, "tree_strict")
+        p_strict = make_tree(strict_tree)
+        run(strict_tree, NG_AUTO_SKIP="52,56,60,64,100,104,108,112,116,120,124,128,132,136,140,149,153,157,161,165")
+        strict = open(p_strict, encoding="utf-8").read()
+        if "149, 153, 157, 161, 165" not in strict:
+            fails.append("NG_AUTO_SKIP: каналы 149-165 не попали в исключения")
+        if strict.count('sprintf(list, "%d", 14);') != 1:
+            fails.append("NG_AUTO_SKIP: пострадала ветка 2,4 ГГц")
 
         # миграция с первой версии правила (там был list[0] = '\0')
         old_tree = os.path.join(tmp, "tree_old")

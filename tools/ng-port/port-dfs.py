@@ -13,10 +13,11 @@ RM2100: DFS для 5 ГГц (правило 39).
 
 Что делает скрипт:
   1. На 5 ГГц пишет IEEE80211H=1 и DfsEnable=1, на 2,4 ГГц оставляет 0.
-  2. Расширенные (DFS) каналы исключаются из автовыбора: в AutoChannelSkipList
-     для 5 ГГц попадают 52,56,60,64,132,136,140. Вручную эти каналы выбирать
-     по-прежнему можно — там работает DFS, но старт AP ждёт проверку на радар
-     (CAC, около минуты), поэтому для авторежима они не годятся.
+  2. Убирает из автовыбора каналы из списка NG_AUTO_SKIP (по умолчанию
+     расширенные: 52,56,60,64,132,136,140). Вручную они остаются доступны.
+     Если клиенты не работают и на 149-165, задать:
+       NG_AUTO_SKIP="52,56,60,64,100,104,108,112,116,120,124,128,132,136,140,149,153,157,161,165"
+     тогда автовыбор останется только на 36-48.
 
 Управление — nvram `wl_dfs_enable` (по умолчанию 1 = включено,
 `nvram set wl_dfs_enable=0` выключает DFS без пересборки; список исключений
@@ -37,9 +38,19 @@ DFS_EXPR = '(is_aband) ? nvram_invmatch("wl_dfs_enable", "0") : 0'
 TAG = "/* ng-port: rm2100 dfs */"
 TAG_AUTO = "/* ng-port: rm2100 dfs auto skip */"
 
-# список исключений автовыбора для 5 ГГц: расширенные (DFS) каналы не выбираются
-# автоматически; вручную их по-прежнему можно указать
-AUTO_LIST = 'sprintf(list, "%d;%d;%d;%d;%d;%d;%d", 52, 56, 60, 64, 132, 136, 140);'
+# Какие каналы 5 ГГц не отдавать автовыбору. По умолчанию — расширенные (DFS):
+# 52-64 и 132-140. Если клиенты не поддерживают и 149-165, задать, например:
+#   NG_AUTO_SKIP="52,56,60,64,100,104,108,112,116,120,124,128,132,136,140,149,153,157,161,165"
+# тогда автовыбор останется только на 36-48. Вручную каналы доступны всегда.
+AUTO_SKIP = [int(x) for x in
+             os.environ.get("NG_AUTO_SKIP", "52,56,60,64,132,136,140").replace(";", ",").split(",")
+             if x.strip()]
+
+
+def auto_list_line():
+    fmt = ";".join(["%d"] * len(AUTO_SKIP))
+    args = ", ".join(str(c) for c in AUTO_SKIP)
+    return 'sprintf(list, "%s", %s);\t%s' % (fmt, args, TAG_AUTO)
 
 
 def find_repo(start):
@@ -111,11 +122,13 @@ elif 'DfsEnable=%d\\n", (is_aband)' in s:
 else:
     print("НЕ НАЙДЕНО   ralink.c: fprintf DfsEnable=0")
 
-# 3. AutoChannelSkipList: расширенные (DFS) каналы исключаются из автовыбора.
-#    Вручную 52-64 и 132-140 остаются доступны — там DFS работает, но CAC
-#    (проверка на радар) занимает время, и для авторежима такие каналы не годятся.
-if TAG_AUTO in s:
-    print("уже есть     ralink.c: AutoChannelSkipList")
+# 3. AutoChannelSkipList: каналы из AUTO_SKIP не участвуют в автовыборе.
+#    По умолчанию это расширенные (DFS) 52-64 и 132-140: вручную они доступны,
+#    но в авторежиме CAC делает подъём AP непредсказуемым, а клиенты со своим
+#    региональным набором на таких каналах могут просто не работать.
+DESIRED_AUTO = auto_list_line()
+if DESIRED_AUTO in s:
+    print("уже есть     ralink.c: AutoChannelSkipList (%s)" % ",".join(str(c) for c in AUTO_SKIP))
 else:
     m3 = re.search(r'([ \t]*)//AutoChannelSkipList\n(.*?)([ \t]*fprintf\(fp, "AutoChannelSkipList=%s\\n", list\);\n)',
                    s, re.S)
@@ -123,11 +136,11 @@ else:
         body = ('%sif (!is_aband)\n'
                 '%s\tsprintf(list, "%%d", 14);\n'
                 '%selse\n'
-                '%s\t%s\t%s\n'
-                % (m3.group(1), m3.group(1), m3.group(1), m3.group(1), AUTO_LIST, TAG_AUTO))
+                '%s\t%s\n'
+                % (m3.group(1), m3.group(1), m3.group(1), m3.group(1), DESIRED_AUTO))
         s = s[:m3.start(2)] + body + s[m3.end(2):]
         changed = True
-        print("сделано      ralink.c: расширенные каналы исключены из автовыбора")
+        print("сделано      ralink.c: автовыбор исключает каналы %s" % ",".join(str(c) for c in AUTO_SKIP))
     else:
         print("НЕ НАЙДЕНО   ralink.c: блок AutoChannelSkipList")
 

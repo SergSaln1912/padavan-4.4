@@ -815,6 +815,8 @@ gen_ralink_config(int is_soc_ap, int is_aband, int disable_autoscan)
 	//AutoChannelSkipList
 	if (!is_aband)
 		sprintf(list, "%d", 14);
+	else if (nvram_safe_get_int("wl_dfs_enable", 1, 0, 1))
+		list[0] = '\0';	/* ng-port: rm2100 dfs auto */
 	else
 		sprintf(list, "%d;%d;%d;%d", 52, 56, 60, 64);
 	fprintf(fp, "AutoChannelSkipList=%s\n", list);
@@ -962,7 +964,7 @@ gen_ralink_config(int is_soc_ap, int is_aband, int disable_autoscan)
 	//ShortSlot
 	fprintf(fp, "ShortSlot=%d\n", 1);
 
-	fprintf(fp, "IEEE80211H=%d\n", 0);
+	fprintf(fp, "IEEE80211H=%d\n", (is_aband) ? nvram_safe_get_int("wl_dfs_enable", 1, 0, 1) : 0);	/* ng-port: rm2100 dfs */
 	fprintf(fp, "CarrierDetect=%d\n", 0);
 	fprintf(fp, "PreAntSwitch=\n"); //set this to 1 for RM2100, only mt7615 4.4.2.1
 	fprintf(fp, "PhyRateLimit=%d\n", 0);
@@ -993,7 +995,7 @@ gen_ralink_config(int is_soc_ap, int is_aband, int disable_autoscan)
 	fprintf(fp, "DfsIndoor=%d\n", 0);
 	fprintf(fp, "DFSParamFromConfig=%d\n", 0);
 	fprintf(fp, "DfsOutdoor=%d\n", 0);
-	fprintf(fp, "DfsEnable=%d\n", 0);
+	fprintf(fp, "DfsEnable=%d\n", (is_aband) ? nvram_safe_get_int("wl_dfs_enable", 1, 0, 1) : 0);	/* ng-port: rm2100 dfs */
 	fprintf(fp, "FCCParamCh0=\n");
 	fprintf(fp, "FCCParamCh1=\n");
 	fprintf(fp, "FCCParamCh2=\n");

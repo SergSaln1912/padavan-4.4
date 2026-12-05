@@ -477,7 +477,10 @@ function insertChannelOption() {
     var orig = document.form.wl_channel.value;
     free_options(document.form.wl_channel);
 
-    if (country == "AL" ||
+    if (country == "RU")
+    	channels = new Array(0, 36, 40, 44, 48, 52, 56, 60, 64, 132, 136, 140, 149, 153, 157, 161, 165); // ng-port: RU wide
+
+    else if (country == "AL" ||
         country == "DZ" ||
         country == "AU" ||
         country == "BH" ||
@@ -509,7 +512,6 @@ function insertChannelOption() {
         country == "QA" ||
         country == "CN" ||
         country == "RO" ||
-        country == "RU" ||
         country == "SA" ||
         country == "SG" ||
         country == "SY" ||

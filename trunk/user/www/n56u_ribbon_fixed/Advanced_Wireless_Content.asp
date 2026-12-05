@@ -828,6 +828,10 @@
                                                             <option value="JP" <% nvram_match_x("", "wl_country_code"
                                                                 , "JP" ,"selected"); %>>Japan (channels 36,40,44,48)
                                                             </option>
+                                                            <option value="RU" <% nvram_match_x("", "wl_country_code", "RU","selected"); %>>Russia (channels 36-64,132-140,149-165)</option>
+                                                            <option value="UA" <% nvram_match_x("", "wl_country_code", "UA","selected"); %>>Ukraine (channels 36,40,44,48,149,153,157,161,165)</option>
+                                                            <option value="BY" <% nvram_match_x("", "wl_country_code", "BY","selected"); %>>Belarus (channels 36,40,44,48,149,153,157,161,165)</option>
+                                                            <option value="KZ" <% nvram_match_x("", "wl_country_code", "KZ","selected"); %>>Kazakhstan (channels 36,40,44,48,149,153,157,161,165)</option>
                                                             <option value="DB" <% nvram_match_x("", "wl_country_code"
                                                                 , "DB" ,"selected"); %>>Debug (all channels)</option>
                                                         </select>

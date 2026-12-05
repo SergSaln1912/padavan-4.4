@@ -13,12 +13,14 @@ RM2100: DFS для 5 ГГц (правило 39).
 
 Что делает скрипт:
   1. На 5 ГГц пишет IEEE80211H=1 и DfsEnable=1, на 2,4 ГГц оставляет 0.
-  2. При включённом DFS не пропускает каналы 52/56/60/64 в автовыборе
-     (AutoChannelSkipList): раньше они всегда писались в список исключений.
+  2. Расширенные (DFS) каналы исключаются из автовыбора: в AutoChannelSkipList
+     для 5 ГГц попадают 52,56,60,64,132,136,140. Вручную эти каналы выбирать
+     по-прежнему можно — там работает DFS, но старт AP ждёт проверку на радар
+     (CAC, около минуты), поэтому для авторежима они не годятся.
 
 Управление — nvram `wl_dfs_enable` (по умолчанию 1 = включено,
-`nvram set wl_dfs_enable=0` возвращает прежнее поведение без пересборки,
-включая прежний список исключений автовыбора).
+`nvram set wl_dfs_enable=0` выключает DFS без пересборки; список исключений
+автовыбора при этом не меняется).
 
 Важно: DfsIndoor/DfsOutdoor/RDRegion скрипт не меняет (RDRegion остаётся FCC).
 Если каналы появятся, но AP не поднимется, следующими крутилками будут
@@ -29,9 +31,15 @@ import os, re, subprocess, sys
 MARK = os.path.join("trunk", "user", "rc", "ralink.c")
 START = sys.argv[1] if len(sys.argv) > 1 else os.getcwd()
 
-DFS_EXPR = '(is_aband) ? nvram_safe_get_int("wl_dfs_enable", 1, 0, 1) : 0'
+# DFS включён, пока переменная явно не равна "0": отсутствие/пустое значение
+# (например, после сброса) даёт 1, а не 0 — nvram_safe_get_int здесь ненадёжен.
+DFS_EXPR = '(is_aband) ? nvram_invmatch("wl_dfs_enable", "0") : 0'
 TAG = "/* ng-port: rm2100 dfs */"
-TAG_AUTO = "/* ng-port: rm2100 dfs auto */"
+TAG_AUTO = "/* ng-port: rm2100 dfs auto skip */"
+
+# список исключений автовыбора для 5 ГГц: расширенные (DFS) каналы не выбираются
+# автоматически; вручную их по-прежнему можно указать
+AUTO_LIST = 'sprintf(list, "%d;%d;%d;%d;%d;%d;%d", 52, 56, 60, 64, 132, 136, 140);'
 
 
 def find_repo(start):
@@ -98,34 +106,46 @@ if re.search(pat2, s):
                % (m.group(1), DFS_EXPR, TAG), s, count=1)
     changed = True
     print("сделано      ralink.c: DfsEnable = 1 на 5 ГГц")
-elif "DfsEnable=%d\\n\", %s" % DFS_EXPR in s or 'DfsEnable=%d\\n", (is_aband)' in s:
+elif 'DfsEnable=%d\\n", (is_aband)' in s:
     print("уже есть     ralink.c: DfsEnable")
 else:
     print("НЕ НАЙДЕНО   ralink.c: fprintf DfsEnable=0")
 
-# 3. AutoChannelSkipList: при включённом DFS не пропускать 52/56/60/64
+# 3. AutoChannelSkipList: расширенные (DFS) каналы исключаются из автовыбора.
+#    Вручную 52-64 и 132-140 остаются доступны — там DFS работает, но CAC
+#    (проверка на радар) занимает время, и для авторежима такие каналы не годятся.
 if TAG_AUTO in s:
     print("уже есть     ralink.c: AutoChannelSkipList")
 else:
-    pat3 = r'([ \t]*)else\n([ \t]*)sprintf\(list, "%d;%d;%d;%d", 52, 56, 60, 64\);\n'
-    m3 = re.search(pat3, s)
+    m3 = re.search(r'([ \t]*)//AutoChannelSkipList\n(.*?)([ \t]*fprintf\(fp, "AutoChannelSkipList=%s\\n", list\);\n)',
+                   s, re.S)
     if m3:
-        new3 = ('%selse if (nvram_safe_get_int("wl_dfs_enable", 1, 0, 1))\n'
-                '%slist[0] = \'\\0\';\t%s\n'
+        body = ('%sif (!is_aband)\n'
+                '%s\tsprintf(list, "%%d", 14);\n'
                 '%selse\n'
-                '%ssprintf(list, "%%d;%%d;%%d;%%d", 52, 56, 60, 64);\n'
-                % (m3.group(1), m3.group(2), TAG_AUTO, m3.group(1), m3.group(2)))
-        s = s[:m3.start()] + new3 + s[m3.end():]
+                '%s\t%s\t%s\n'
+                % (m3.group(1), m3.group(1), m3.group(1), m3.group(1), AUTO_LIST, TAG_AUTO))
+        s = s[:m3.start(2)] + body + s[m3.end(2):]
         changed = True
-        print("сделано      ralink.c: при DFS каналы 52-64 участвуют в автовыборе")
+        print("сделано      ralink.c: расширенные каналы исключены из автовыбора")
     else:
-        print("НЕ НАЙДЕНО   ralink.c: AutoChannelSkipList (52;56;60;64)")
+        print("НЕ НАЙДЕНО   ralink.c: блок AutoChannelSkipList")
+
+# 4. Миграция с первой версии правила (nvram_safe_get_int возвращал 0,
+#    когда переменной нет, и DFS молча оставался выключенным)
+OLD_EXPR = 'nvram_safe_get_int("wl_dfs_enable", 1, 0, 1)'
+NEW_EXPR = 'nvram_invmatch("wl_dfs_enable", "0")'
+if OLD_EXPR in s:
+    n = s.count(OLD_EXPR)
+    s = s.replace(OLD_EXPR, NEW_EXPR)
+    changed = True
+    print("миграция     ralink.c: %d выражение(й) nvram_safe_get_int -> nvram_invmatch" % n)
 
 if changed:
     open(P, "w", encoding="utf-8", errors="surrogateescape", newline="").write(
         s.replace("\n", "\r\n") if CRLF else s)
 
-# 4. git-напоминание
+# 5. git-напоминание
 if os.path.isdir(os.path.join(REPO, ".git")):
     try:
         st = subprocess.run(["git", "-C", REPO, "status", "--porcelain", "--", MARK],
@@ -143,14 +163,15 @@ if os.path.isdir(os.path.join(REPO, ".git")):
 print("""
 Проверка после прошивки (настройки Wi-Fi применить заново, чтобы .dat пересоздался):
 
-  grep -E "IEEE80211H|DfsEnable" /etc/Wireless/iNIC/iNIC_ap.dat
-      ожидается IEEE80211H=1 и DfsEnable=1 (файл 5 ГГц)
+  grep -E "IEEE80211H|DfsEnable|AutoChannelSkipList" /etc/Wireless/iNIC/iNIC_ap.dat
+      ожидается IEEE80211H=1, DfsEnable=1 и AutoChannelSkipList=52;56;60;64;132;136;140
+      (расширенные каналы исключены из автовыбора)
   grep -E "IEEE80211H|DfsEnable" /etc/Wireless/RT2860/RT2860AP.dat
       ожидается 0/0 (2,4 ГГц)
 
-  iwlist rai0 channel    # или на странице Wi-Fi: выбрать канал 52 / 100 / 132
-  logread -f             # при старте AP на DFS-канале ~60 c идёт CAC, затем AP поднимается
+  Вручную канал 52 / 100 / 132 выбрать можно и на странице Wi-Fi: при старте AP
+  на DFS-канале около минуты идёт CAC, затем AP поднимается.
 
-Выключить без пересборки: nvram set wl_dfs_enable=0 && nvram commit, затем применить
-настройки Wi-Fi. Включить обратно: wl_dfs_enable=1.
+Выключить DFS без пересборки: nvram set wl_dfs_enable=0 && nvram commit, затем
+применить настройки Wi-Fi. Включить обратно: wl_dfs_enable=1.
 """)

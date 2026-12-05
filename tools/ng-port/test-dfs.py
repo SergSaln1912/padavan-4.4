@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Самопроверка port-dfs.py на копии фрагмента gen_ralink_config() из ralink.c.
+Самопроверка port-dfs.py на копиях фрагмента gen_ralink_config() из ralink.c.
 
   python3 test-dfs.py
 """
@@ -8,6 +8,9 @@ import os, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PATCH = os.path.join(HERE, "port-dfs.py")
+
+DFSLINE = 'fprintf(fp, "IEEE80211H=%d\\n", (is_aband) ? nvram_invmatch("wl_dfs_enable", "0") : 0);'
+DFSOLD = 'fprintf(fp, "IEEE80211H=%d\\n", (is_aband) ? nvram_safe_get_int("wl_dfs_enable", 1, 0, 1) : 0);'
 
 FIXTURE = (
     "static int\ngen_ralink_config(int is_soc_ap, int is_aband, int disable_autoscan)\n"
@@ -39,12 +42,31 @@ FIXTURE = (
     "}\n"
 )
 
+# дерево, где правило уже применено первой версией (с nvram_safe_get_int)
+FIXTURE_OLD = (
+    "static int\ngen_ralink_config(int is_soc_ap, int is_aband, int disable_autoscan)\n"
+    "{\n"
+    "\tFILE *fp;\n"
+    "\t" + DFSOLD + "\t/* ng-port: rm2100 dfs */\n"
+    "\tfprintf(fp, \"CarrierDetect=%d\\n\", 0);\n"
+    "\t//AutoChannelSkipList\n"
+    "\tif (!is_aband)\n"
+    "\t\tsprintf(list, \"%d\", 14);\n"
+    "\telse if (nvram_safe_get_int(\"wl_dfs_enable\", 1, 0, 1))\n"
+    "\t\tlist[0] = '\\0';\t/* ng-port: rm2100 dfs auto */\n"
+    "\telse\n"
+    "\t\tsprintf(list, \"%d;%d;%d;%d\", 52, 56, 60, 64);\n"
+    "\tfprintf(fp, \"AutoChannelSkipList=%s\\n\", list);\n"
+    "\treturn 0;\n"
+    "}\n"
+)
 
-def make_tree(root):
+
+def make_tree(root, text=FIXTURE):
     rc = os.path.join(root, "trunk", "user", "rc")
     os.makedirs(rc)
     p = os.path.join(rc, "ralink.c")
-    open(p, "w", encoding="utf-8", newline="").write(FIXTURE)
+    open(p, "w", encoding="utf-8", newline="").write(text)
     return p
 
 
@@ -71,10 +93,12 @@ def main():
         if text.count("/* ng-port: rm2100 dfs */") != 2:
             fails.append("ожидались 2 помеченные строки DFS, найдено %d"
                          % text.count("/* ng-port: rm2100 dfs */"))
-        if 'IEEE80211H=%d\\n", (is_aband) ? nvram_safe_get_int("wl_dfs_enable", 1, 0, 1) : 0' not in text:
-            fails.append("IEEE80211H не переведён на wl_dfs_enable")
-        if 'DfsEnable=%d\\n", (is_aband) ? nvram_safe_get_int("wl_dfs_enable", 1, 0, 1) : 0' not in text:
-            fails.append("DfsEnable не переведён на wl_dfs_enable")
+        if DFSLINE not in text:
+            fails.append("IEEE80211H не переведён на nvram_invmatch")
+        if 'DfsEnable=%d\\n", (is_aband) ? nvram_invmatch("wl_dfs_enable", "0") : 0' not in text:
+            fails.append("DfsEnable не переведён на nvram_invmatch")
+        if "nvram_safe_get_int" in text:
+            fails.append("остался ненадёжный nvram_safe_get_int")
         if 'fprintf(fp, "CarrierDetect=%d\\n", 0);' not in text:
             fails.append("изменена строка CarrierDetect")
         if 'fprintf(fp, "DfsIndoor=%d\\n", 0);' not in text:
@@ -84,23 +108,46 @@ def main():
         if text.count('DFSParamFromConfig=%d\\n", 0') != 2:
             fails.append("изменены строки DFSParamFromConfig")
 
-        # автовыбор: 52-64 больше не пропускаются при включённом DFS
-        if text.count("ng-port: rm2100 dfs auto") != 1:
+        # автовыбор: расширенные (DFS) каналы исключены
+        if text.count("/* ng-port: rm2100 dfs auto skip */") != 1:
             fails.append("нет метки правки AutoChannelSkipList")
-        if 'else if (nvram_safe_get_int("wl_dfs_enable", 1, 0, 1))' not in text:
-            fails.append("AutoChannelSkipList не зависит от wl_dfs_enable")
-        if "list[0] = '\\0';" not in text:
-            fails.append("не сбрасывается список исключений автовыбора")
-        if 'sprintf(list, "%d;%d;%d;%d", 52, 56, 60, 64);' not in text:
-            fails.append("потеряна ветка с прежним списком 52;56;60;64")
+        if 'sprintf(list, "%d;%d;%d;%d;%d;%d;%d", 52, 56, 60, 64, 132, 136, 140);' not in text:
+            fails.append("список исключений автовыбора не содержит 52-64 и 132-140")
+        if "list[0] = '\\0';" in text:
+            fails.append("остался старый вариант с очисткой списка исключений")
+        if '"%d;%d;%d;%d", 52, 56, 60, 64' in text:
+            fails.append("остался старый четырёхэлементный список исключений")
         if 'sprintf(list, "%d", 14);' not in text:
             fails.append("изменена ветка 2,4 ГГц (канал 14)")
 
         r2 = run(tmp)
-        if "сделано" in r2.stdout:
+        if "сделано" in r2.stdout or "миграция" in r2.stdout:
             fails.append("повторный запуск что-то изменил:\n%s" % r2.stdout.strip())
         if open(p, encoding="utf-8").read() != text:
             fails.append("файл изменился при повторном запуске")
+
+        # миграция с первой версии правила (там был list[0] = '\0')
+        old_tree = os.path.join(tmp, "tree_old")
+        p_old = make_tree(old_tree, FIXTURE_OLD)
+        r3 = run(old_tree)
+        old_text = open(p_old, encoding="utf-8").read()
+        if "nvram_safe_get_int" in old_text:
+            fails.append("миграция: старый nvram_safe_get_int остался")
+        if old_text.count('nvram_invmatch("wl_dfs_enable", "0")') != 1:
+            fails.append("миграция: ожидалась 1 замена на nvram_invmatch, найдено %d"
+                         % old_text.count('nvram_invmatch("wl_dfs_enable", "0")'))
+        if "list[0] = '\\0';" in old_text:
+            fails.append("миграция: остался старый вариант с list[0]")
+        if 'sprintf(list, "%d;%d;%d;%d;%d;%d;%d", 52, 56, 60, 64, 132, 136, 140);' not in old_text:
+            fails.append("миграция: список исключений не обновлён")
+        if "миграция" not in r3.stdout:
+            fails.append("миграция: скрипт не сообщил о замене")
+        if "/* ng-port: rm2100 dfs auto */" in old_text:
+            fails.append("миграция: остался старый маркер AutoChannelSkipList")
+        if old_text.count("/* ng-port: rm2100 dfs auto skip */") != 1:
+            fails.append("миграция: нет нового маркера AutoChannelSkipList")
+        if "не надёжный" in old_text:
+            fails.append("миграция: остался старый комментарий")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -110,8 +157,8 @@ def main():
             print("  -", f)
         return 1
 
-    print("PASS: IEEE80211H и DfsEnable включаются на 5 ГГц через wl_dfs_enable, "
-          "остальные строки не тронуты, повторный запуск без изменений")
+    print("PASS: DFS включается через nvram_invmatch (пустое/отсутствующее значение = вкл), "
+          "миграция со старой версии работает, остальные строки не тронуты")
     return 0
 
 

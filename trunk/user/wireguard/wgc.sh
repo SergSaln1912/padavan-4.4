@@ -471,6 +471,8 @@ start_wg()
         nvram settmp wg_latest_handshakes_t=$(date +%s)
         nvram unset wg_need_restart_t
         nvram unset wg_log_reduce_t
+        nvram settmp wg_probe_fails_t=0	# ng-port: awg probe
+        nvram settmp wg_dns_fallback_t=	# ng-port: awg probe
 
         ipset_create
         wg_if_init

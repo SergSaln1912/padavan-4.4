@@ -307,6 +307,8 @@ log_success_connect()
     log "successfully connected"
     set_state 1
     nvram unset wg_log_reduce_t
+    nvram settmp wg_probe_fails_t=0	# ng-port: awg probe
+    nvram settmp wg_dns_fallback_t=	# ng-port: awg probe
 }
 
 connect_wg()
@@ -337,6 +339,61 @@ send_ping()
     timeout 1 ping -I $IF_NAME 255.255.255.255 >/dev/null 2>&1
 }
 
+PROBE_URL="https://1.1.1.1/cdn-cgi/trace"
+PROBE_TRIES=3
+
+# ng-port: awg probe
+# Проверка реального трафика через туннель. Рукопожатие может быть свежим,
+# а данные не ходить, поэтому проверяем HTTP-запрос через wg0.
+probe_tunnel()
+{
+    [ -x /usr/bin/curl ] || return 0
+    timeout 8 /usr/bin/curl -sf --interface $IF_NAME --max-time 6 "$PROBE_URL" >/dev/null 2>&1
+}
+
+# ng-port: awg probe
+# DNS провайдера: пока туннель мёртв, держим имена на WAN, иначе «не работает всё».
+wan_dns_servers()
+{
+    local d
+    d=$(nvram get wan_dns)
+    [ "$d" ] || d=$(nvram get wan0_dns)
+    [ "$d" ] || d="8.8.8.8 1.1.1.1"
+    echo $d | tr -s ' ,' ' '
+}
+
+dns_fallback()
+{
+    [ -n "$(nvram get wg_dns_fallback_t)" ] && return
+    [ "$IF_DNS" ] || return
+
+    local d s
+    d=$(wan_dns_servers)
+
+    for s in $(echo "$IF_DNS" | tr -s ' ,' ' '); do
+        ip route del $s/32 dev $IF_NAME 2>/dev/null
+        ip -6 route del $s/128 dev $IF_NAME 2>/dev/null
+    done
+
+    nvram set vpnc_dns_t="$d"
+    update_resolvconf
+    nvram settmp wg_dns_fallback_t=1
+    killall -HUP dnsmasq 2>/dev/null
+    log "tunnel probe failed, DNS switched to WAN: $d"
+}
+
+dns_restore()
+{
+    [ -n "$(nvram get wg_dns_fallback_t)" ] || return
+
+    nvram settmp wg_dns_fallback_t=
+    nvram set vpnc_dns_t="$IF_DNS"
+    update_resolvconf
+    ng_dns_routes
+    killall -HUP dnsmasq 2>/dev/null
+    log "tunnel is back, DNS restored via tunnel: $IF_DNS"
+}
+
 check_connected()
 {
     is_started || die
@@ -354,6 +411,26 @@ check_connected()
     [ "$((now - lh))" -gt "$TIMEOUT_OFFLINE" ] && return 1
 
     nvram settmp wg_latest_handshakes_t=$lh
+
+    # ng-port: awg probe - в рабочем состоянии проверяем ещё и трафик
+    if [ "$(get_state)" = "1" ]; then
+        if ! probe_tunnel; then
+            local pf
+            pf=$(nvram get wg_probe_fails_t)
+            [ "$pf" ] || pf=0
+            pf=$((pf + 1))
+            nvram settmp wg_probe_fails_t=$pf
+            log "probe failed ($pf/$PROBE_TRIES)"
+            dns_fallback
+            if [ "$pf" -ge "$PROBE_TRIES" ]; then
+                log "tunnel does not pass traffic while handshake is fresh, restart scheduled"
+                nvram settmp wg_need_restart_t=1
+            fi
+            return 1
+        fi
+        nvram settmp wg_probe_fails_t=0
+        dns_restore
+    fi
 
     return 0
 }

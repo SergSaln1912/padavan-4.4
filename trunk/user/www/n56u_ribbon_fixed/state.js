@@ -436,7 +436,7 @@ if (found_app_smartdns()||found_app_adguardhome()){
 	tabtitle[15] = new Array("", "<#menu5_29#>");
 }
 
-if (found_app_aliddns()||found_app_zerotier()||found_app_ddnsto()||found_app_wireguard()){
+if (found_app_aliddns()||found_app_ddnsto()||found_app_wireguard()){
 	tabtitle[16] = new Array("", "<#menu5_30#>");
 }
 if (found_app_aldriver()){
@@ -520,6 +520,11 @@ if (found_app_frp()){
 
 tablink[20] = new Array("", "Advanced_Services_Content.asp", "Advanced_Services_DNSCrypt.asp", "Advanced_Services_DoH.asp", "Advanced_Services_DoT.asp", "Advanced_Services_Zapret.asp", "Advanced_Services_Proxy.asp", "Advanced_Services_IPSet.asp", "Advanced_Services_Service8.asp");
 
+if (found_app_zerotier()) {
+	tabtitle[20].push("ZeroTier");
+	tablink[20].push("Advanced_zerotier.asp");
+}
+
 //Level 2 Menu
 menuL2_title = new Array(20)
 menuL2_title = new Array("", "<#menu5_11#>", "<#menu5_12#>", "<#menu5_2#>", "<#menu5_3#>", "<#menu5_5#>", "<#menu5_4#>", "<#menu5_6#>", "<#menu5_10#>", "<#menu5_9#>", "<#menu5_7#>");
@@ -547,7 +552,7 @@ if (found_app_smartdns()||found_app_adguardhome()){
 	menuL2_title.push("<#menu5_29#>");
 } else menuL2_title.push("");
 
-if (found_app_aliddns()||found_app_zerotier()||found_app_ddnsto()||found_app_wireguard()){
+if (found_app_aliddns()||found_app_ddnsto()||found_app_wireguard()){
 	menuL2_title.push("<#menu5_30#>");
 } else menuL2_title.push("");
 
@@ -594,7 +599,7 @@ if (found_app_smartdns()){
 if (found_app_aliddns()){
 	menuL2_link.push(aliddns_array[1]);
 } else if (found_app_zerotier()){
-	menuL2_link.push(zerotier_array[1]);
+	menuL2_link.push("");
 } else if (found_app_ddnsto()){
 	menuL2_link.push(ddnsto_array[1]);
 } else if (found_app_wireguard()){

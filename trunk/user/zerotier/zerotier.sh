@@ -21,7 +21,7 @@ start_instance() {
 	fi
 	mkdir -p $config_path/networks.d
 	if [ -n "$port" ]; then
-		args="$args -p$port"
+		[ -n "$port" ] && args="$args -p$port"
 	fi
 	if [ -z "$secret" ]; then
 		logger -t "zerotier" "设备密匙为空,正在生成密匙,请稍后..."
@@ -93,7 +93,10 @@ add_join() {
 
 
 rules() {
+	zt_wait=0
 	while [ "$(ifconfig | grep zt | awk '{print $1}')" = "" ]; do
+		zt_wait=$((zt_wait + 1))
+		[ "$zt_wait" -ge 20 ] && { logger -t "zerotier" "zt interface not found, skip rules"; return 0; }
 		sleep 1
 	done
 	nat_enable=$(nvram get zerotier_nat)
@@ -118,7 +121,10 @@ rules() {
 
 del_rules() {
 	zt0=$(ifconfig | grep zt | awk '{print $1}')
+	[ -n "$zt0" ] || return 0
 	ip_segment=`ip route | grep "dev $zt0  proto kernel" | awk '{print $1}'`
+	[ -n "$ip_segment" ] || return 0
+	[ -n "$zt0" ] || return 0
 #	iptables -D FORWARD -i $zt0 -j ACCEPT 2>/dev/null
 #	iptables -D FORWARD -o $zt0 -j ACCEPT 2>/dev/null
 #	iptables -D FORWARD -i $zt0 -o $zt0 -j ACCEPT

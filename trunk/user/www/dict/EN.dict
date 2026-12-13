@@ -1,0 +1,17 @@
+ZT_disabled=Disabled
+ZT_enabled=Enabled
+ZT_site=ZeroTier website
+ZT_about1=ZeroTier is an open-source cross-platform virtual network that links devices over the internet.
+ZT_about2=Create or manage a network and allow clients to reach your private network (new nodes are not allowed by default).
+ZT_enable_client=Enable ZeroTier client
+ZT_client_id=ZeroTier client ID
+ZT_nat=Allow client NAT
+ZT_nat_hint=Allow incoming ZeroTier clients to reach the router LAN (a route to the LAN subnet must be set in the ZeroTier panel).
+ZT_moon=Enable ZeroTier Moon server
+ZT_moon_addr=Moon server IP or hostname
+ZT_moon_addr_hint=If empty, the WAN IP is used. An IP or hostname can be given (it must resolve to a public address).
+ZT_moon_id=Moon server ID
+ZT_moon_id_hint=The Moon server ID is generated automatically. To join, run on the client: zerotier-cli orbit <ID> <ID>.
+ZT_routes=Routes to other ZeroTier LAN subnets: IP and gateway must match the ZeroTier panel (your own LAN subnet is not needed).
+ZT_col_enable=Enable
+ZT_col_gw=Gateway

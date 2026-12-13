@@ -129,9 +129,9 @@ function showMRULESList(){
 	else{
 	    for(var i = 0; i < m_list.length; i++){
 		if(m_list[i][0] == 0)
-		zero_enable="已禁用";
+		zero_enable="<#ZT_disabled#>";
 		else{
-		zero_enable="已启用";
+		zero_enable="<#ZT_enabled#>";
 		}
 		code +='<tr id="rowrl' + i + '">';
 		code +='<td width="20%">&nbsp;' + zero_enable + '</td>';
@@ -179,7 +179,6 @@ function showMRULESList(){
 	<input type="hidden" name="group_id" value="ZeroList">
 	<input type="hidden" name="action_mode" value="">
 	<input type="hidden" name="action_script" value="">
-	<input type="hidden" name="zero_staticnum_x_0" value="<% nvram_get_x("ZeroList", "zero_staticnum_x"); %>" readonly="1" />
 
 	<div class="container-fluid">
 		<div class="row-fluid">
@@ -221,15 +220,15 @@ function showMRULESList(){
                         </div>
 								<div class="row-fluid">
 									<div id="tabMenu" class="submenuBlock"></div>
-									<div class="alert alert-info" style="margin: 10px;"><input type="button" class="btn btn-success" value="Zerotier官网" onclick="window.open('https://my.zerotier.com/network')" size="0"><br />
-									<br>Zerotier是一个开源，跨平台，而且适合内网穿透互联的傻瓜配置虚拟 VPN LAN
-									<br>新建或者管理网络，并允许客户端接入访问你私人网路（新接入的节点默认不允许访问）
+									<div class="alert alert-info" style="margin: 10px;"><input type="button" class="btn btn-success" value="<#ZT_site#>" onclick="window.open('https://my.zerotier.com/network')" size="0"><br />
+									<br><#ZT_about1#>
+									<br><#ZT_about2#>
 									</div>
 									<table width="100%" align="center" cellpadding="4" cellspacing="0" class="table">
                                         <tr> <th><#running_status#></th>
                                                 <td id="zerotier_status" colspan="3"></td>
                                         </tr>
-										<tr> <th width="30%" style="border-top: 0 none;">启用ZeroTier客户端</th>
+										<tr> <th width="30%" style="border-top: 0 none;"><#ZT_enable_client#></th>
 											<td style="border-top: 0 none;">
 													<div class="main_itoggle">
 													<div id="zerotier_enable_on_of">
@@ -242,12 +241,12 @@ function showMRULESList(){
 												</div>
 											</td>
 										</tr>
-										<tr> <th>ZeroTier 客户端 ID</th>
+										<tr> <th><#ZT_client_id#></th>
 											<td>
 												<input type="text" class="input" name="zerotier_id" id="zerotier_id" style="width: 200px" value="<% nvram_get_x("","zerotier_id"); %>" />
 											</td>
 										</tr>
-										<tr> <th width="30%" style="border-top: 0 none;">允许客户端NAT</th>
+										<tr> <th width="30%" style="border-top: 0 none;"><#ZT_nat#></th>
 											<td style="border-top: 0 none;">
 												<div class="main_itoggle">
 													<div id="zerotier_nat_on_of">
@@ -258,7 +257,7 @@ function showMRULESList(){
 													<input type="radio" value="1" name="zerotier_nat" id="zerotier_nat_1" class="input" value="1" <% nvram_match_x("", "zerotier_nat", "1", "checked"); %> /><#checkbox_Yes#>
 													<input type="radio" value="0" name="zerotier_nat" id="zerotier_nat_0" class="input" value="0" <% nvram_match_x("", "zerotier_nat", "0", "checked"); %> /><#checkbox_No#>
 												</div>
-												 允许Zerotier的拨入客户端访问路由器LAN资源（需要在 Zerotier管理页面设定到LAN网段的路由表）
+												 <#ZT_nat_hint#>
 											</td>
 										</tr>
 										<tr> <th>ZeroTier Moon Network ID</th>
@@ -266,7 +265,7 @@ function showMRULESList(){
 												<input type="text" class="input" name="zerotier_moonid" id="zerotier_moonid" style="width: 200px" value="<% nvram_get_x("","zerotier_moonid"); %>" />
 											</td>
 										</tr>			
-										<tr> <th width="30%" style="border-top: 0 none;">启用ZeroTier Moon服务器</th>
+										<tr> <th width="30%" style="border-top: 0 none;"><#ZT_moon#></th>
 											<td style="border-top: 0 none;">
 													<div class="main_itoggle">
 													<div id="zerotiermoon_enable_on_of">
@@ -279,30 +278,30 @@ function showMRULESList(){
 												</div>
 											</td>
 										</tr>
-										<tr> <th>ZeroTier Moon服务器 IP or DomainName</th>
+										<tr> <th><#ZT_moon_addr#></th>
 											<td>
 												<input type="text" class="input" name="zerotiermoon_ip" id="zerotiermoon_ip" style="width: 200px" value="<% nvram_get_x("","zerotiermoon_ip"); %>" />
-													<br>如果没有填写，将使用Wan获得的IP；如果填写IP地址，将使用该IP；如果填写域名，将使用域名获得IP（请注意为公网IP）。
+													<br><#ZT_moon_addr_hint#>
 											</td>
 										</tr>
-										<tr> <th>ZeroTier Moon服务器 ID</th>
+										<tr> <th><#ZT_moon_id#></th>
 											<td>
 												<input type="text" class="input" name="zerotiermoon_id" id="zerotiermoon_id" style="width: 200px" value="<% nvram_get_x("","zerotiermoon_id"); %>" readonly />
-													<br>服务器启用后自动生成Moon服务器的ID，在加入Moon时请使用客户端zerotier-cli orbit <该ID> <该ID>。
+													<br><#ZT_moon_id_hint#>
 											</td>
 										</tr>
 									</table>
 									<table width="100%" align="center" cellpadding="4" cellspacing="0" class="table">
-										<tr> <th colspan="4">需要访问其它zerotier的内网LAN网段,IP和网关和zerotier后台对应即可(本机的LAN网段不用填进去)</th> </tr>
+										<tr> <th colspan="4"><#ZT_routes#></th> </tr>
                                         <tr id="row_rules_caption">
                                             <th width="10%">
-                                                启用 <i class="icon-circle-arrow-down"></i>
+                                                <#ZT_col_enable#> <i class="icon-circle-arrow-down"></i>
                                             </th>
 											<th width="20%">
                                                 IP <i class="icon-circle-arrow-down"></i>
                                             </th>
 											<th width="25%">
-                                                网关 <i class="icon-circle-arrow-down"></i>
+                                                <#ZT_col_gw#> <i class="icon-circle-arrow-down"></i>
                                             </th>
                                             <th width="5%">
                                                 <center><i class="icon-th-list"></i></center>
@@ -311,8 +310,8 @@ function showMRULESList(){
                                         <tr>
                                          	<th>
                                           	 	<select name="zero_enable_x_0" class="input" style="width: 100px">
-													<option value="1" <% nvram_match_x("","zero_enable_x_0", "1","selected"); %>>是</option>
-													<option value="0" <% nvram_match_x("","zero_enable_x_0", "0","selected"); %>>否</option>
+													<option value="1" <% nvram_match_x("","zero_enable_x_0", "1","selected"); %>><#checkbox_Yes#></option>
+													<option value="0" <% nvram_match_x("","zero_enable_x_0", "0","selected"); %>><#checkbox_No#></option>
 												</select>
                                             </th>
                                             <th>

@@ -24,7 +24,7 @@ start_instance() {
 		[ -n "$port" ] && args="$args -p$port"
 	fi
 	if [ -z "$secret" ]; then
-		logger -t "zerotier" "设备密匙为空,正在生成密匙,请稍后..."
+		logger -t "zerotier" "identity is empty, generating a new one, please wait..."
 		sf="$config_path/identity.secret"
 		pf="$config_path/identity.public"
 		$PROGIDT generate "$sf" "$pf"  >/dev/null
@@ -35,27 +35,27 @@ start_instance() {
 		nvram commit
 	fi
 	if [ -n "$secret" ]; then
-		logger -t "zerotier" "找到密匙,正在写入文件,请稍后..."
+		logger -t "zerotier" "identity found, writing to file, please wait..."
 		echo "$secret" >$config_path/identity.secret
 		$PROGIDT getpublic $config_path/identity.secret >$config_path/identity.public
 		#rm -f $config_path/identity.public
 	fi
 	
 	if [ -n "$planet" ]; then
-		logger -t "zerotier" "找到planet,正在写入文件,请稍后..."
+		logger -t "zerotier" "planet found, writing to file, please wait..."
 		echo "$planet" >$config_path/planet.tmp
 		base64 -d $config_path/planet.tmp >$config_path/planet
 	fi
 	
 	if [ -f "$PLANET" ]; then
 		if [ ! -s "$PLANET" ]; then
-			logger -t "zerotier" "自定义planet文件为空,删除..."
+			logger -t "zerotier" "custom planet is empty, removing..."
 			rm -f $config_path/planet
 			rm -f $PLANET
 			nvram set zerotier_planet=""
 			nvram commit
 		else
-			logger -t "zerotier" "自定义planet文件不为空,创建..."
+			logger -t "zerotier" "custom planet is not empty, creating..."
 			planet="$(base64 $PLANET)"
 			cp -f $PLANET $config_path/planet
 			rm -f $PLANET
@@ -67,6 +67,7 @@ start_instance() {
 	add_join $(nvram get zerotier_id)
 
 	$PROG $args $config_path >/dev/null 2>&1 &
+	nvram set zerotier_enable=1
 		
 	rules
 	
@@ -108,7 +109,10 @@ rules() {
 	iptables -A FORWARD -i $zt0 -j ACCEPT
 	if [ $nat_enable -eq 1 ]; then
 		iptables -t nat -A POSTROUTING -o $zt0 -j MASQUERADE
+		rt_wait=0
 		while [ "$(ip route | grep "dev $zt0  proto kernel" | awk '{print $1}')" = "" ]; do
+		    rt_wait=$((rt_wait + 1))
+		    [ "$rt_wait" -ge 15 ] && { logger -t "zerotier" "no route on $zt0, skip NAT rules"; return 0; }
 		    sleep 1
 		done
 		ip_segment="$(ip route | grep "dev $zt0  proto kernel" | awk '{print $1}')"
@@ -136,7 +140,9 @@ del_rules() {
 }
 
 zero_route() {
+	[ -n "$zt0" ] || return 0
 	rulesnum=`nvram get zero_staticnum_x`
+	[ -n "$rulesnum" ] || return 0
 	for i in $(seq 1 $rulesnum)
 	do
 		j=`expr $i - 1`
@@ -155,7 +161,7 @@ zero_route() {
 }
 
 start_zero() {
-	logger -t "zerotier" "正在启动zerotier"
+	logger -t "zerotier" "starting zerotier"
 	kill_z
 	start_instance 'zerotier'
 
@@ -163,32 +169,37 @@ start_zero() {
 kill_z() {
 	zerotier_process=$(pidof zerotier-one)
 	if [ -n "$zerotier_process" ]; then
-		logger -t "zerotier" "关闭进程..."
+		nvram set zerotier_enable=0
+	logger -t "zerotier" "stopping process..."
 		killall zerotier-one >/dev/null 2>&1
-		kill -9 "$zerotier_process" >/dev/null 2>&1
+		w=0
+		while [ -n "$(pidof zerotier-one)" ] && [ "$w" -lt 10 ]; do
+			w=$((w + 1)); sleep 1
+		done
+		[ -n "$(pidof zerotier-one)" ] && kill -9 "$zerotier_process" >/dev/null 2>&1
 	fi
 }
 stop_zero() {
 	del_rules
 	zero_route "del"
 	kill_z
-	rm -rf $config_path
+	# keep identity and networks: otherwise the node gets a new ID
 }
 
-#创建moon节点
+# create moon node
 creat_moon() {
 	moonip="$(nvram get zerotiermoon_ip)"
 	logger -t "zerotier" "moonip $moonip"
-	#检查是否合法ip
+	# validate IP address
 	regex="\b(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[1-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[1-9])\b"
 	ckStep2=`echo $moonip | egrep $regex | wc -l`
 
-	logger -t "zerotier" "搭建ZeroTier的Moon中转服务器，生成moon配置文件"
+	logger -t "zerotier" "setting up ZeroTier moon relay, generating moon config"
 	if [ -z "$moonip" ]; then
-		#自动获取wanip
+		# auto-detect WAN IP
 		ip_addr=`ifconfig -a ppp0 | grep 'inet addr:' | cut -d: -f2 | awk '{ print $1}'`
 	#elif [ $ckStep2 -eq 0 ]; then
-		#不是ip
+		# not an IP
 	#	ip_addr = `curl $moonip`
 	else
 		ip_addr=$moonip
@@ -198,24 +209,24 @@ creat_moon() {
 
 		$PROGIDT initmoon $config_path/identity.public > $config_path/moon.json
 		if `sed -i "s/\[\]/\[ \"$ip_addr\/9993\" \]/" $config_path/moon.json >/dev/null 2>/dev/null`; then
-			logger -t "zerotier" "生成moon配置文件成功"
+			logger -t "zerotier" "moon config generated"
 		else
-			logger -t "zerotier" "生成moon配置文件失败"
+			logger -t "zerotier" "failed to generate moon config"
 		fi
 
-		logger -t "zerotier" "生成签名文件"
+		logger -t "zerotier" "generating signed moon file"
 		cd $config_path
 		pwd
 		$PROGIDT genmoon $config_path/moon.json
 		[ $? -ne 0 ] && return 1
-		logger -t "zerotier" "创建moons.d文件夹，并把签名文件移动到文件夹内"
+		logger -t "zerotier" "creating moons.d and moving signed file into it"
 		if [ ! -d "$config_path/moons.d" ]; then
 			mkdir -p $config_path/moons.d
 		fi
 		
-		#服务器加入moon server
+		# add server as moon
 		mv $config_path/*.moon $config_path/moons.d/ >/dev/null 2>&1
-		logger -t "zerotier" "moon节点创建完成"
+		logger -t "zerotier" "moon node created"
 
 		zmoonid=`cat moon.json | awk -F "[id]" '/"id"/{print$0}'` >/dev/null 2>&1
 		zmoonid=`echo $zmoonid | awk -F "[:]" '/"id"/{print$2}'` >/dev/null 2>&1
@@ -224,7 +235,7 @@ creat_moon() {
 		nvram set zerotiermoon_id="$zmoonid"
 		nvram commit
 	else
-		logger -t "zerotier" "identity.public不存在"
+		logger -t "zerotier" "identity.public not found"
 	fi
 }
 
@@ -241,7 +252,9 @@ remove_moon() {
 
 case $1 in
 start)
-	start_zero
+	# heavy start (up to 20 s waiting for zt iface) runs in background so the UI does not wait
+	( start_zero ) >/dev/null 2>&1 &
+	sleep 2
 	;;
 stop)
 	stop_zero

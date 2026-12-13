@@ -64,6 +64,12 @@ showhide_div('wilink', found_app_wireguard());
 }
 
 function applyRule(){
+	/* ng-port: start/stop without full apply */
+	try {
+		var _zt = document.getElementById('zerotier_enable');
+		sendSystemCmd('zerotier.sh ' + ((_zt && _zt.checked) ? 'start' : 'stop'));
+	} catch (e) {}
+
 //	if(validForm()){
 		showLoading();
 		

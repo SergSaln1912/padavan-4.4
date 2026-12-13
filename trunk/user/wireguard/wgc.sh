@@ -339,16 +339,21 @@ send_ping()
     timeout 1 ping -I $IF_NAME 255.255.255.255 >/dev/null 2>&1
 }
 
-PROBE_URL="https://1.1.1.1/cdn-cgi/trace"
+PROBE_URLS="http://cp.cloudflare.com/generate_204 http://connectivitycheck.gstatic.com/generate_204"
 PROBE_TRIES=3
+DNS_FAILS=2
+DNS_HOLD=300
 
-# ng-port: awg probe
-# Проверка реального трафика через туннель. Рукопожатие может быть свежим,
-# а данные не ходить, поэтому проверяем HTTP-запрос через wg0.
+# ng-port: awg probe v2
+# Две пробы вместо одной: TLS к 1.1.1.1 через WARP может не проходить, хотя туннель живой.
 probe_tunnel()
 {
     [ -x /usr/bin/curl ] || return 0
-    timeout 8 /usr/bin/curl -sf --interface $IF_NAME --max-time 6 "$PROBE_URL" >/dev/null 2>&1
+    local u
+    for u in $PROBE_URLS; do
+        timeout 8 /usr/bin/curl -sf --interface $IF_NAME --max-time 5 "$u" >/dev/null 2>&1 && return 0
+    done
+    return 1
 }
 
 # ng-port: awg probe
@@ -364,6 +369,12 @@ wan_dns_servers()
 
 dns_fallback()
 {
+    local now last
+    now=$(date +%s)
+    last=$(nvram get wg_dns_restored_t)
+    [ "$last" ] || last=0
+    [ "$((now - last))" -lt "$DNS_HOLD" ] && return
+
     [ -n "$(nvram get wg_dns_fallback_t)" ] && return
     [ "$IF_DNS" ] || return
 
@@ -384,6 +395,7 @@ dns_fallback()
 
 dns_restore()
 {
+    nvram settmp wg_dns_restored_t=$(date +%s)
     [ -n "$(nvram get wg_dns_fallback_t)" ] || return
 
     nvram settmp wg_dns_fallback_t=
@@ -412,7 +424,7 @@ check_connected()
 
     nvram settmp wg_latest_handshakes_t=$lh
 
-    # ng-port: awg probe - в рабочем состоянии проверяем ещё и трафик
+    # ng-port: awg probe v2 - в рабочем состоянии проверяем ещё и трафик
     if [ "$(get_state)" = "1" ]; then
         if ! probe_tunnel; then
             local pf
@@ -421,12 +433,13 @@ check_connected()
             pf=$((pf + 1))
             nvram settmp wg_probe_fails_t=$pf
             log "probe failed ($pf/$PROBE_TRIES)"
-            dns_fallback
+            [ "$pf" -ge "$DNS_FAILS" ] && dns_fallback
             if [ "$pf" -ge "$PROBE_TRIES" ]; then
                 log "tunnel does not pass traffic while handshake is fresh, restart scheduled"
                 nvram settmp wg_need_restart_t=1
+                return 1
             fi
-            return 1
+            return 0
         fi
         nvram settmp wg_probe_fails_t=0
         dns_restore

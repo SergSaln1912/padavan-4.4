@@ -1401,6 +1401,7 @@ ej_notify_services(int eid, webs_t wp, int argc, char **argv)
 		if ((restart_needed_bits & events_desc[i].event_mask) != 0) {
 			restart_needed_bits &= ~events_desc[i].event_mask;
 			restart_needed_bits &= ~events_desc[i].event_unmask;
+			{ FILE *_f = fopen("/tmp/apply_dbg.log", "a"); if (_f) { fprintf(_f, "%s\n", events_desc[i].notify_cmd); fclose(_f); } }	/* ng-port: apply debug */
 			notify_rc(events_desc[i].notify_cmd);
 		}
 		i++;

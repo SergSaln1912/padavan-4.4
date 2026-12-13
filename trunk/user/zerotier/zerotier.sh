@@ -252,15 +252,19 @@ remove_moon() {
 
 case $1 in
 start)
-	# heavy start (up to 20 s waiting for zt iface) runs in background so the UI does not wait
-	( start_zero ) >/dev/null 2>&1 &
-	sleep 2
+	start_zero
 	;;
 stop)
 	stop_zero
 	;;
+apply)
+	if [ "$(nvram get zerotier_enable)" = "1" ]; then
+		start_zero
+	else
+		stop_zero
+	fi
+	;;
 *)
-	echo "check"
-	#exit 0
+	echo "usage: $0 start|stop|apply"
 	;;
 esac

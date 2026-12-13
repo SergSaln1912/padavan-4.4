@@ -67,7 +67,8 @@ function applyRule(){
 	/* ng-port: start/stop without full apply */
 	try {
 		var _zt = document.getElementById('zerotier_enable');
-		sendSystemCmd('zerotier.sh ' + ((_zt && _zt.checked) ? 'start' : 'stop'));
+		var _on = _zt ? (!!_zt.checked || _zt.value == '1') : false;
+		sendSystemCmd('zerotier.sh apply');
 	} catch (e) {}
 
 //	if(validForm()){

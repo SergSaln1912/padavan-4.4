@@ -311,6 +311,45 @@ log_success_connect()
     nvram settmp wg_dns_fallback_t=	# ng-port: awg probe
 }
 
+# ng-port: rotate endpoint (ports only)
+PORT_LIST="/etc/storage/wg_ports.list"
+PORT_HOLD=300
+
+rotate_endpoint()
+{
+    [ -s "$PORT_LIST" ] || return 1
+
+    local now last total idx line
+    now=$(date +%s)
+    last=$(nvram get wg_ep_rotated_t)
+    [ "$last" ] || last=0
+    [ "$((now - last))" -lt "$PORT_HOLD" ] && return 1
+
+    total=$(grep -cve '^[[:space:]]*\(#\|$\)' "$PORT_LIST")
+    [ "$total" -gt 0 ] || return 1
+
+    idx=$(nvram get wg_ep_idx_t)
+    [ "$idx" ] || idx=0
+    idx=$(( (idx + 1) % total ))
+    line=$(grep -ve '^[[:space:]]*\(#\|$\)' "$PORT_LIST" | sed -n "$((idx + 1))p")
+    [ -n "$line" ] || return 1
+
+    case "$line" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    [ "$line" -ge 1 ] && [ "$line" -le 65535 ] || return 1
+    [ "$line" = "$PEER_PORT" ] && return 1
+
+    PEER_PORT="$line"
+    nvram set vpnc_wg_peer_port="$PEER_PORT"
+    nvram commit
+    nvram settmp wg_ep_idx_t=$idx
+    nvram settmp wg_ep_rotated_t=$now
+
+    log "endpoint port rotated to $PEER_PORT (address $PEER_ENDPOINT unchanged)"
+    return 0
+}
+
 connect_wg()
 {
     # $1 reconnect
@@ -324,6 +363,13 @@ connect_wg()
             return 0
         else
             log_unable_connect
+            if rotate_endpoint; then
+                setconf_wg $1
+                if check_connection_status; then
+                    log_success_connect
+                    return 0
+                fi
+            fi
             return 1
         fi
     fi

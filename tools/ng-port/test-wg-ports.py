@@ -32,6 +32,20 @@ FILES = {
         '    return 1\n'
         '}\n'
         '\n'
+        'check_connected()\n'
+        '{\n'
+        '    local pf=3\n'
+        '    if [ "$(get_state)" = "1" ]; then\n'
+        '        if ! probe_tunnel; then\n'
+        '            if [ "$pf" -ge "$PROBE_TRIES" ]; then\n'
+        '                log "tunnel does not pass traffic while handshake is fresh, restart scheduled"\n'
+        '                nvram settmp wg_need_restart_t=1\n'
+        '                return 1\n'
+        '            fi\n'
+        '        fi\n'
+        '    fi\n'
+        '}\n'
+        '\n'
         'connect_wg()\n'
         '{\n'
         '    return 1\n'
@@ -125,14 +139,20 @@ def main():
 
         if '{"vpnc_wg_ports", "", NULL, EVM_RESTART_VPNCLI},' not in vars_c:
             fails.append("нет nvram-переменной vpnc_wg_ports в variables.c")
-        if '{ "vpnc_wg_ports", "2408 500 1701 4500 7152" },' not in defaults_c:
-            fails.append("нет значения по умолчанию vpnc_wg_ports")
+        if '{ "vpnc_wg_ports", "7152 2408 500 1701 4500" },' not in defaults_c:
+            fails.append("нет значения по умолчанию vpnc_wg_ports (7152 первым)")
         if "# ng-port: wg ports from nvram" not in wgc:
             fails.append("нет apply_ports_list в wgc.sh")
         if "        wg_if_init\n        apply_ports_list\n        connect_wg\n" not in wgc:
             fails.append("apply_ports_list не вызывается перед connect_wg")
+        if "current port not in list, switched to" not in wgc:
+            fails.append("apply_ports_list не переключает порт, которого нет в списке")
+        if "port rotated, restart scheduled" not in wgc:
+            fails.append("нет ротации после неудачной пробы трафика")
         if 'cat > "$dir_storage/wg_ports.list"' not in storage:
             fails.append("mtd_storage.sh не создаёт wg_ports.list")
+        if "7152\n2408\n500\n1701\n4500\nEOF_AWG" not in storage:
+            fails.append("в mtd_storage.sh неверный порядок портов по умолчанию")
         if 'name="vpnc_wg_ports"' not in asp:
             fails.append("нет поля vpnc_wg_ports в vpncli.asp")
         if "function valid_wg_ports(" not in asp or "valid_wg_ports(document.form.vpnc_wg_ports.value)" not in asp:
@@ -143,7 +163,7 @@ def main():
             fails.append("нет ключей в RU.dict")
 
         r2 = run(tmp)
-        if r2.returncode != 0 or "НЕ НАЙДЕНО" in r2.stdout or "сделано" in r2.stdout:
+        if r2.returncode != 0 or "НЕ НАЙДЕНО" in r2.stdout or "сделано" in r2.stdout or "обновлено" in r2.stdout:
             fails.append("повторный запуск не идемпотентен: %s" % ((r2.stdout or "") + (r2.stderr or "")).strip())
         if any(read(tmp, rel) != snapshot[rel] for rel in FILES):
             fails.append("повторный запуск изменил файлы")

@@ -353,7 +353,7 @@ rotate_endpoint()
 # ng-port: wg ports from nvram
 apply_ports_list()
 {
-    local ports new idx n p found
+    local ports new idx n p found first
 
     ports=$(nvram get vpnc_wg_ports | tr -s ' ,;\t\r\n' '\n' | awk '
         /^[0-9]+$/ {
@@ -363,14 +363,17 @@ apply_ports_list()
     [ -n "$ports" ] || return 0
 
     new=$(cat "$PORT_LIST" 2>/dev/null)
-    [ "$new" = "$ports" ] && return 0
-
-    printf '%s\n' "$ports" > "$PORT_LIST" || return 1
+    if [ "$new" != "$ports" ]; then
+        printf '%s\n' "$ports" > "$PORT_LIST" || return 1
+        log "ports list updated from vpnc_wg_ports"
+    fi
 
     idx=0
     n=0
     found=0
+    first=""
     for p in $ports; do
+        [ -n "$first" ] || first=$p
         if [ "$p" = "$PEER_PORT" ]; then
             idx=$n
             found=1
@@ -378,11 +381,18 @@ apply_ports_list()
         fi
         n=$((n + 1))
     done
-    [ "$found" = "1" ] || idx=$((n - 1))
-    nvram settmp wg_ep_idx_t=$idx
-    nvram settmp wg_ep_rotated_t=0
 
-    log "ports list updated from vpnc_wg_ports"
+    if [ "$found" = "1" ]; then
+        nvram settmp wg_ep_idx_t=$idx
+    else
+        PEER_PORT="$first"
+        nvram set vpnc_wg_peer_port="$PEER_PORT"
+        nvram commit
+        nvram settmp wg_ep_idx_t=0
+        nvram settmp wg_ep_rotated_t=0
+        log "current port not in list, switched to $PEER_PORT"
+    fi
+
     return 0
 }
 
@@ -517,7 +527,12 @@ check_connected()
             log "probe failed ($pf/$PROBE_TRIES)"
             [ "$pf" -ge "$DNS_FAILS" ] && dns_fallback
             if [ "$pf" -ge "$PROBE_TRIES" ]; then
-                log "tunnel does not pass traffic while handshake is fresh, restart scheduled"
+                # ng-port: rotate port on probe failure
+                if rotate_endpoint; then
+                    log "tunnel does not pass traffic while handshake is fresh, port rotated, restart scheduled"
+                else
+                    log "tunnel does not pass traffic while handshake is fresh, restart scheduled"
+                fi
                 nvram settmp wg_need_restart_t=1
                 return 1
             fi

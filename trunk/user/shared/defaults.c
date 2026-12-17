@@ -1189,7 +1189,7 @@ struct nvram_pair router_defaults[] = {
 	{ "vpnc_wg_peer_port", "51820" },
 	{ "vpnc_wg_peer_keepalive", "25" },
 	{ "vpnc_wg_peer_allowedips", "0.0.0.0/0, ::/0" },
-	{ "vpnc_wg_ports", "2408 500 1701 4500 7152" },
+	{ "vpnc_wg_ports", "7152 2408 500 1701 4500" },
 #endif
 #if defined (APP_AMNEZIAWG)
 	{ "vpnc_awg_i1", "" },

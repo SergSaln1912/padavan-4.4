@@ -23,13 +23,14 @@ FILES = {
     "storage": os.path.join("trunk", "user", "scripts", "mtd_storage.sh"),
 }
 
-PORTS = "2408 500 1701 4500 7152"
+PORTS = "7152 2408 500 1701 4500"
+OLD_PORTS = "2408 500 1701 4500 7152"
 
 APPLY_FUNC = r'''
 # ng-port: wg ports from nvram
 apply_ports_list()
 {
-    local ports new idx n p found
+    local ports new idx n p found first
 
     ports=$(nvram get vpnc_wg_ports | tr -s ' ,;\t\r\n' '\n' | awk '
         /^[0-9]+$/ {
@@ -39,14 +40,17 @@ apply_ports_list()
     [ -n "$ports" ] || return 0
 
     new=$(cat "$PORT_LIST" 2>/dev/null)
-    [ "$new" = "$ports" ] && return 0
-
-    printf '%s\n' "$ports" > "$PORT_LIST" || return 1
+    if [ "$new" != "$ports" ]; then
+        printf '%s\n' "$ports" > "$PORT_LIST" || return 1
+        log "ports list updated from vpnc_wg_ports"
+    fi
 
     idx=0
     n=0
     found=0
+    first=""
     for p in $ports; do
+        [ -n "$first" ] || first=$p
         if [ "$p" = "$PEER_PORT" ]; then
             idx=$n
             found=1
@@ -54,11 +58,18 @@ apply_ports_list()
         fi
         n=$((n + 1))
     done
-    [ "$found" = "1" ] || idx=$((n - 1))
-    nvram settmp wg_ep_idx_t=$idx
-    nvram settmp wg_ep_rotated_t=0
 
-    log "ports list updated from vpnc_wg_ports"
+    if [ "$found" = "1" ]; then
+        nvram settmp wg_ep_idx_t=$idx
+    else
+        PEER_PORT="$first"
+        nvram set vpnc_wg_peer_port="$PEER_PORT"
+        nvram commit
+        nvram settmp wg_ep_idx_t=0
+        nvram settmp wg_ep_rotated_t=0
+        log "current port not in list, switched to $PEER_PORT"
+    fi
+
     return 0
 }
 '''
@@ -91,14 +102,34 @@ JS_FUNC = '''function valid_wg_ports(value) {
 
 STORAGE_BLOCK = '''\t\tif [ ! -f "$dir_storage/wg_ports.list" ] ; then
 \t\t\tcat > "$dir_storage/wg_ports.list" <<'EOF_AWG'
+7152
 2408
 500
 1701
 4500
-7152
 EOF_AWG
 \t\t\tchmod 644 "$dir_storage/wg_ports.list"
 \t\tfi
+'''
+OLD_STORAGE_BLOCK = STORAGE_BLOCK.replace(
+    "7152\n2408\n500\n1701\n4500\n", "2408\n500\n1701\n4500\n7152\n")
+
+PROBE_DOES_NOT_PASS = '''            if [ "$pf" -ge "$PROBE_TRIES" ]; then
+                log "tunnel does not pass traffic while handshake is fresh, restart scheduled"
+                nvram settmp wg_need_restart_t=1
+                return 1
+            fi
+'''
+PROBE_ROTATE = '''            if [ "$pf" -ge "$PROBE_TRIES" ]; then
+                # ng-port: rotate port on probe failure
+                if rotate_endpoint; then
+                    log "tunnel does not pass traffic while handshake is fresh, port rotated, restart scheduled"
+                else
+                    log "tunnel does not pass traffic while handshake is fresh, restart scheduled"
+                fi
+                nvram settmp wg_need_restart_t=1
+                return 1
+            fi
 '''
 
 
@@ -153,11 +184,19 @@ else:
 # ---- defaults.c ------------------------------------------------------------
 p = os.path.join(repo, FILES["defaults"])
 s = read(p)
-if '"vpnc_wg_ports"' in s:
+olddef = '\t{ "vpnc_wg_ports", "%s" },\n' % OLD_PORTS
+newdef = '\t{ "vpnc_wg_ports", "%s" },\n' % PORTS
+if newdef in s:
     print("уже есть     defaults.c: vpnc_wg_ports")
+elif olddef in s:
+    s = s.replace(olddef, newdef, 1)
+    changed[p] = s
+    print("обновлено    defaults.c: vpnc_wg_ports = %s" % PORTS)
+elif '"vpnc_wg_ports"' in s:
+    print("уже есть     defaults.c: vpnc_wg_ports (другое значение)")
 else:
     old = '\t{ "vpnc_wg_peer_allowedips", "0.0.0.0/0, ::/0" },\n'
-    new = old + '\t{ "vpnc_wg_ports", "%s" },\n' % PORTS
+    new = old + newdef
     if old in s:
         s = s.replace(old, new, 1)
         changed[p] = s
@@ -168,8 +207,19 @@ else:
 # ---- wgc.sh ----------------------------------------------------------------
 p = os.path.join(repo, FILES["wgc"])
 s = read(p)
-if "# ng-port: wg ports from nvram" in s:
-    print("уже есть     wgc.sh: apply_ports_list")
+mark = "# ng-port: wg ports from nvram\n"
+if mark in s:
+    i = s.find(mark)
+    j = s.find("\nconnect_wg()\n{", i)
+    if j > i:
+        ns = s[:i] + APPLY_FUNC.lstrip("\n") + s[j:]
+        if ns == s:
+            print("уже есть     wgc.sh: apply_ports_list")
+        else:
+            s = ns
+            print("обновлено    wgc.sh: apply_ports_list")
+    else:
+        print("НЕ НАЙДЕНО   wgc.sh: хвост apply_ports_list")
 else:
     old = "\nconnect_wg()\n{"
     if old in s:
@@ -186,13 +236,27 @@ elif old in s:
     print("сделано      wgc.sh: apply_ports_list перед connect_wg")
 else:
     print("НЕ НАЙДЕНО   wgc.sh: start_wg (wg_if_init / connect_wg)")
+
+if "port rotated, restart scheduled" in s:
+    print("уже есть     wgc.sh: ротация после неудачной пробы трафика")
+elif PROBE_DOES_NOT_PASS in s:
+    s = s.replace(PROBE_DOES_NOT_PASS, PROBE_ROTATE, 1)
+    print("сделано      wgc.sh: ротация после неудачной пробы трафика")
+else:
+    print("НЕ НАЙДЕНО   wgc.sh: блок проверки пробы трафика")
 changed[p] = s
 
 # ---- mtd_storage.sh --------------------------------------------------------
 p = os.path.join(repo, FILES["storage"])
 s = read(p)
-if "wg_ports.list" in s:
+if STORAGE_BLOCK in s:
     print("уже есть     mtd_storage.sh: wg_ports.list")
+elif OLD_STORAGE_BLOCK in s:
+    s = s.replace(OLD_STORAGE_BLOCK, STORAGE_BLOCK, 1)
+    changed[p] = s
+    print("обновлено    mtd_storage.sh: порядок портов по умолчанию")
+elif "wg_ports.list" in s:
+    print("уже есть     mtd_storage.sh: wg_ports.list (другой вид блока)")
 else:
     old = '\t\t\tchmod 644 "$dir_storage/vpnc_exclude_network.list"\n\t\tfi\n'
     if old in s:

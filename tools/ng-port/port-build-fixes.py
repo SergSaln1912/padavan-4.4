@@ -751,3 +751,11 @@ def wgc_src_valid_mark():
     s = s[:m.start()] + new + s[m.end():]
     wr(p, s.replace("\n", "\r\n") if crlf else s); print("сделано      wgc.sh: src_valid_mark=1 -> 0")
 wgc_src_valid_mark()
+
+# ---------------------------------------------------------------- 36. libgetdns: libuv extension needs host uv.h
+# A fresh build after make clean must not enable the libuv extension: the
+# cross build has no uv.h in stage and fails in src/extension/libuv.c.
+fix("trunk/libs/libgetdns/Makefile", "libgetdns: BUILD_LIBUV=OFF",
+    r"(\t\t-DUSE_LIBIDN2=OFF \\\n)",
+    r"\1\t\t-DBUILD_LIBUV=OFF \\\n",
+    "-DBUILD_LIBUV=OFF")

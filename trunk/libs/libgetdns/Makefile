@@ -31,6 +31,7 @@ configure:
 	( mkdir -p $(SRC_NAME)/build && cd $(SRC_NAME)/build ; \
 	cmake	-DCMAKE_INSTALL_PREFIX:PATH=/ \
 		-DUSE_LIBIDN2=OFF \
+		-DBUILD_LIBUV=OFF \
 		-DENABLE_UNBOUND_EVENT_API=OFF \
 		-DENABLE_STUB_ONLY=ON \
 		-DBUILD_GETDNS_QUERY=OFF \

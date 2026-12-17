@@ -94,7 +94,7 @@ logger -t "autostart" "Starting Aliyun Drive..."
 /usr/bin/aliyundrive-webdav.sh start
 fi
 
-if [ $(nvram get zerotier_enable) = 1 ] ; then
+if [ -x /usr/bin/zerotier.sh ] && [ $(nvram get zerotier_enable) = 1 ] ; then
 logger -t "autostart" "Starting ZeroTier..."
 /usr/bin/zerotier.sh start
 fi

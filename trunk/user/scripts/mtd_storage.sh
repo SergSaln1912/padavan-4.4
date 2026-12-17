@@ -785,11 +785,6 @@ EOF_AWG
 		fi
 		if [ ! -f "$dir_storage/wg_ports.list" ] ; then
 			cat > "$dir_storage/wg_ports.list" <<'EOF_AWG'
-7152
-2408
-500
-1701
-4500
 EOF_AWG
 			chmod 644 "$dir_storage/wg_ports.list"
 		fi

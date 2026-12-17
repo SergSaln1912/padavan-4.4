@@ -139,22 +139,28 @@ def main():
 
         if '{"vpnc_wg_ports", "", NULL, EVM_RESTART_VPNCLI},' not in vars_c:
             fails.append("нет nvram-переменной vpnc_wg_ports в variables.c")
-        if '{ "vpnc_wg_ports", "7152 2408 500 1701 4500" },' not in defaults_c:
-            fails.append("нет значения по умолчанию vpnc_wg_ports (7152 первым)")
+        if '{ "vpnc_wg_ports", "" },' not in defaults_c:
+            fails.append("значение по умолчанию vpnc_wg_ports должно быть пустым")
         if "# ng-port: wg ports from nvram" not in wgc:
             fails.append("нет apply_ports_list в wgc.sh")
         if "        wg_if_init\n        apply_ports_list\n        connect_wg\n" not in wgc:
             fails.append("apply_ports_list не вызывается перед connect_wg")
-        if "current port not in list, switched to" not in wgc:
-            fails.append("apply_ports_list не переключает порт, которого нет в списке")
+        if 'ports="$PEER_PORT"' not in wgc or 'src="config port"' not in wgc:
+            fails.append("apply_ports_list не использует порт из конфига при пустом списке")
+        if "nvram settmp wg_ep_idx_t=$((n - 1))" not in wgc:
+            fails.append("apply_ports_list не ставит индекс на конец списка, если текущего порта нет")
+        if "switched to" in wgc:
+            fails.append("apply_ports_list не должен подменять текущий порт конфига")
         if "port rotated, restart scheduled" not in wgc:
             fails.append("нет ротации после неудачной пробы трафика")
         if 'cat > "$dir_storage/wg_ports.list"' not in storage:
             fails.append("mtd_storage.sh не создаёт wg_ports.list")
-        if "7152\n2408\n500\n1701\n4500\nEOF_AWG" not in storage:
-            fails.append("в mtd_storage.sh неверный порядок портов по умолчанию")
+        if "<<'EOF_AWG'\nEOF_AWG" not in storage:
+            fails.append("mtd_storage.sh должен создавать пустой wg_ports.list")
         if 'name="vpnc_wg_ports"' not in asp:
             fails.append("нет поля vpnc_wg_ports в vpncli.asp")
+        if 'placeholder="<% nvram_get_x("", "vpnc_wg_peer_port"); %>"' not in asp:
+            fails.append("нет placeholder с портом из конфига в vpncli.asp")
         if "function valid_wg_ports(" not in asp or "valid_wg_ports(document.form.vpnc_wg_ports.value)" not in asp:
             fails.append("нет проверки списка портов в vpncli.asp")
         if "VPNC_WG_PortsList=Ports to rotate" not in en or "VPNC_WG_PortsList_Invalid=" not in en:

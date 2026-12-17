@@ -1329,7 +1329,7 @@ function vpnc_access_control() {
                                 <tr>
                                     <th width="50%"><#VPNC_WG_PortsList#></th>
                                     <td>
-                                        <input type="text" name="vpnc_wg_ports" class="input" maxlength="512" size="32" value="<% nvram_get_x("", "vpnc_wg_ports"); %>"/>
+                                        <input type="text" name="vpnc_wg_ports" class="input" maxlength="512" size="32" value="<% nvram_get_x("", "vpnc_wg_ports"); %>" placeholder="<% nvram_get_x("", "vpnc_wg_peer_port"); %>"/>
                                         &nbsp;<span style="color:#888;">[ 1..65535 ]</span>
                                     </td>
                                 </tr>

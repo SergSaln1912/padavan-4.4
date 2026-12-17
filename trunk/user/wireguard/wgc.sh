@@ -353,27 +353,35 @@ rotate_endpoint()
 # ng-port: wg ports from nvram
 apply_ports_list()
 {
-    local ports new idx n p found first
+    local ports new idx n p found src
 
     ports=$(nvram get vpnc_wg_ports | tr -s ' ,;\t\r\n' '\n' | awk '
         /^[0-9]+$/ {
             p = $1 + 0
             if (p >= 1 && p <= 65535 && !seen[p]++) print p
         }')
-    [ -n "$ports" ] || return 0
+
+    if [ -n "$ports" ]; then
+        src="vpnc_wg_ports"
+    else
+        case "$PEER_PORT" in
+            ''|*[!0-9]*) return 0 ;;
+        esac
+        [ "$PEER_PORT" -ge 1 ] && [ "$PEER_PORT" -le 65535 ] || return 0
+        ports="$PEER_PORT"
+        src="config port"
+    fi
 
     new=$(cat "$PORT_LIST" 2>/dev/null)
     if [ "$new" != "$ports" ]; then
         printf '%s\n' "$ports" > "$PORT_LIST" || return 1
-        log "ports list updated from vpnc_wg_ports"
+        log "ports list updated from $src"
     fi
 
     idx=0
     n=0
     found=0
-    first=""
     for p in $ports; do
-        [ -n "$first" ] || first=$p
         if [ "$p" = "$PEER_PORT" ]; then
             idx=$n
             found=1
@@ -385,12 +393,7 @@ apply_ports_list()
     if [ "$found" = "1" ]; then
         nvram settmp wg_ep_idx_t=$idx
     else
-        PEER_PORT="$first"
-        nvram set vpnc_wg_peer_port="$PEER_PORT"
-        nvram commit
-        nvram settmp wg_ep_idx_t=0
-        nvram settmp wg_ep_rotated_t=0
-        log "current port not in list, switched to $PEER_PORT"
+        nvram settmp wg_ep_idx_t=$((n - 1))
     fi
 
     return 0

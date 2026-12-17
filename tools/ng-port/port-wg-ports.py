@@ -6,8 +6,8 @@
 Добавляет в vpncli.asp поле «Порты для перебора», nvram-переменную
 vpnc_wg_ports (LANHostConfig, перезапуск клиента при изменении) и
 запись списка из nvram в /etc/storage/wg_ports.list при старте wgc.sh.
-При отсутствии файла wg_ports.list mtd_storage.sh создаёт его со списком
-по умолчанию. nvram-переменная получает тот же список в defaults.c.
+Если vpnc_wg_ports пуста, берётся порт из загруженного конфига
+(vpnc_wg_peer_port). mtd_storage.sh создаёт пустой wg_ports.list.
 
 Повторный запуск безопасен.
 """
@@ -23,34 +23,42 @@ FILES = {
     "storage": os.path.join("trunk", "user", "scripts", "mtd_storage.sh"),
 }
 
-PORTS = "7152 2408 500 1701 4500"
-OLD_PORTS = "2408 500 1701 4500 7152"
+DEFAULT_PORTS = ""
+OLD_PORT_LISTS = ["2408 500 1701 4500 7152", "7152 2408 500 1701 4500"]
 
 APPLY_FUNC = r'''
 # ng-port: wg ports from nvram
 apply_ports_list()
 {
-    local ports new idx n p found first
+    local ports new idx n p found src
 
     ports=$(nvram get vpnc_wg_ports | tr -s ' ,;\t\r\n' '\n' | awk '
         /^[0-9]+$/ {
             p = $1 + 0
             if (p >= 1 && p <= 65535 && !seen[p]++) print p
         }')
-    [ -n "$ports" ] || return 0
+
+    if [ -n "$ports" ]; then
+        src="vpnc_wg_ports"
+    else
+        case "$PEER_PORT" in
+            ''|*[!0-9]*) return 0 ;;
+        esac
+        [ "$PEER_PORT" -ge 1 ] && [ "$PEER_PORT" -le 65535 ] || return 0
+        ports="$PEER_PORT"
+        src="config port"
+    fi
 
     new=$(cat "$PORT_LIST" 2>/dev/null)
     if [ "$new" != "$ports" ]; then
         printf '%s\n' "$ports" > "$PORT_LIST" || return 1
-        log "ports list updated from vpnc_wg_ports"
+        log "ports list updated from $src"
     fi
 
     idx=0
     n=0
     found=0
-    first=""
     for p in $ports; do
-        [ -n "$first" ] || first=$p
         if [ "$p" = "$PEER_PORT" ]; then
             idx=$n
             found=1
@@ -62,22 +70,20 @@ apply_ports_list()
     if [ "$found" = "1" ]; then
         nvram settmp wg_ep_idx_t=$idx
     else
-        PEER_PORT="$first"
-        nvram set vpnc_wg_peer_port="$PEER_PORT"
-        nvram commit
-        nvram settmp wg_ep_idx_t=0
-        nvram settmp wg_ep_rotated_t=0
-        log "current port not in list, switched to $PEER_PORT"
+        nvram settmp wg_ep_idx_t=$((n - 1))
     fi
 
     return 0
 }
 '''
 
+UI_INPUT_OLD = '<input type="text" name="vpnc_wg_ports" class="input" maxlength="512" size="32" value="<% nvram_get_x("", "vpnc_wg_ports"); %>"/>'
+UI_INPUT = '<input type="text" name="vpnc_wg_ports" class="input" maxlength="512" size="32" value="<% nvram_get_x("", "vpnc_wg_ports"); %>" placeholder="<% nvram_get_x("", "vpnc_wg_peer_port"); %>"/>'
+
 UI_ROW = '''                                <tr>
                                     <th width="50%"><#VPNC_WG_PortsList#></th>
                                     <td>
-                                        <input type="text" name="vpnc_wg_ports" class="input" maxlength="512" size="32" value="<% nvram_get_x("", "vpnc_wg_ports"); %>"/>
+                                        ''' + UI_INPUT + '''
                                         &nbsp;<span style="color:#888;">[ 1..65535 ]</span>
                                     </td>
                                 </tr>
@@ -100,19 +106,19 @@ JS_FUNC = '''function valid_wg_ports(value) {
 
 '''
 
-STORAGE_BLOCK = '''\t\tif [ ! -f "$dir_storage/wg_ports.list" ] ; then
-\t\t\tcat > "$dir_storage/wg_ports.list" <<'EOF_AWG'
-7152
-2408
-500
-1701
-4500
-EOF_AWG
-\t\t\tchmod 644 "$dir_storage/wg_ports.list"
-\t\tfi
-'''
-OLD_STORAGE_BLOCK = STORAGE_BLOCK.replace(
-    "7152\n2408\n500\n1701\n4500\n", "2408\n500\n1701\n4500\n7152\n")
+def storage_block(ports_text):
+    body = ""
+    if ports_text:
+        body = "\n".join(ports_text.split()) + "\n"
+    return ('\t\tif [ ! -f "$dir_storage/wg_ports.list" ] ; then\n'
+            '\t\t\tcat > "$dir_storage/wg_ports.list" <<\'EOF_AWG\'\n'
+            + body +
+            'EOF_AWG\n'
+            '\t\t\tchmod 644 "$dir_storage/wg_ports.list"\n'
+            '\t\tfi\n')
+
+STORAGE_BLOCK = storage_block(DEFAULT_PORTS)
+OLD_STORAGE_BLOCKS = [storage_block(v) for v in OLD_PORT_LISTS]
 
 PROBE_DOES_NOT_PASS = '''            if [ "$pf" -ge "$PROBE_TRIES" ]; then
                 log "tunnel does not pass traffic while handshake is fresh, restart scheduled"
@@ -184,14 +190,17 @@ else:
 # ---- defaults.c ------------------------------------------------------------
 p = os.path.join(repo, FILES["defaults"])
 s = read(p)
-olddef = '\t{ "vpnc_wg_ports", "%s" },\n' % OLD_PORTS
-newdef = '\t{ "vpnc_wg_ports", "%s" },\n' % PORTS
+newdef = '\t{ "vpnc_wg_ports", "%s" },\n' % DEFAULT_PORTS
+olddefs = ['\t{ "vpnc_wg_ports", "%s" },\n' % v for v in OLD_PORT_LISTS]
 if newdef in s:
-    print("уже есть     defaults.c: vpnc_wg_ports")
-elif olddef in s:
-    s = s.replace(olddef, newdef, 1)
+    print("уже есть     defaults.c: vpnc_wg_ports (пусто — порт из конфига)")
+elif any(v in s for v in olddefs):
+    for v in olddefs:
+        if v in s:
+            s = s.replace(v, newdef, 1)
+            break
     changed[p] = s
-    print("обновлено    defaults.c: vpnc_wg_ports = %s" % PORTS)
+    print("обновлено    defaults.c: vpnc_wg_ports пустой (порт из конфига)")
 elif '"vpnc_wg_ports"' in s:
     print("уже есть     defaults.c: vpnc_wg_ports (другое значение)")
 else:
@@ -200,7 +209,7 @@ else:
     if old in s:
         s = s.replace(old, new, 1)
         changed[p] = s
-        print("сделано      defaults.c: vpnc_wg_ports = %s" % PORTS)
+        print("сделано      defaults.c: vpnc_wg_ports пустой (порт из конфига)")
     else:
         print("НЕ НАЙДЕНО   defaults.c: vpnc_wg_peer_allowedips")
 
@@ -250,27 +259,39 @@ changed[p] = s
 p = os.path.join(repo, FILES["storage"])
 s = read(p)
 if STORAGE_BLOCK in s:
-    print("уже есть     mtd_storage.sh: wg_ports.list")
-elif OLD_STORAGE_BLOCK in s:
-    s = s.replace(OLD_STORAGE_BLOCK, STORAGE_BLOCK, 1)
-    changed[p] = s
-    print("обновлено    mtd_storage.sh: порядок портов по умолчанию")
-elif "wg_ports.list" in s:
-    print("уже есть     mtd_storage.sh: wg_ports.list (другой вид блока)")
+    print("уже есть     mtd_storage.sh: пустой wg_ports.list")
 else:
-    old = '\t\t\tchmod 644 "$dir_storage/vpnc_exclude_network.list"\n\t\tfi\n'
-    if old in s:
-        s = s.replace(old, old + STORAGE_BLOCK, 1)
-        changed[p] = s
-        print("сделано      mtd_storage.sh: список портов по умолчанию")
-    else:
-        print("НЕ НАЙДЕНО   mtd_storage.sh: vpnc_exclude_network.list")
+    replaced = False
+    for old in OLD_STORAGE_BLOCKS:
+        if old in s:
+            s = s.replace(old, STORAGE_BLOCK, 1)
+            changed[p] = s
+            replaced = True
+            print("обновлено    mtd_storage.sh: wg_ports.list пустой (порт из конфига)")
+            break
+    if not replaced:
+        if "wg_ports.list" in s:
+            print("уже есть     mtd_storage.sh: wg_ports.list (другой вид блока)")
+        else:
+            old = '\t\t\tchmod 644 "$dir_storage/vpnc_exclude_network.list"\n\t\tfi\n'
+            if old in s:
+                s = s.replace(old, old + STORAGE_BLOCK, 1)
+                changed[p] = s
+                print("сделано      mtd_storage.sh: пустой wg_ports.list (порт из конфига)")
+            else:
+                print("НЕ НАЙДЕНО   mtd_storage.sh: vpnc_exclude_network.list")
 
 # ---- vpncli.asp ------------------------------------------------------------
 p = os.path.join(repo, FILES["asp"])
 s = read(p)
 if 'name="vpnc_wg_ports"' in s:
-    print("уже есть     vpncli.asp: поле vpnc_wg_ports")
+    if UI_INPUT in s:
+        print("уже есть     vpncli.asp: поле vpnc_wg_ports (placeholder — порт из конфига)")
+    elif UI_INPUT_OLD in s:
+        s = s.replace(UI_INPUT_OLD, UI_INPUT, 1)
+        print("обновлено    vpncli.asp: placeholder с портом из конфига")
+    else:
+        print("уже есть     vpncli.asp: поле vpnc_wg_ports (другой вид)")
 else:
     old = '                                <tr>\n                                    <th colspan="2" style="background-color: #E3E3E3;"><#AmneziaWG_Params#></th>\n                                </tr>\n'
     if old in s:

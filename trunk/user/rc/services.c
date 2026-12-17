@@ -541,8 +541,11 @@ void start_zerotier(void){
 }
 
 void restart_zerotier(void){
+	/* ng-port: zerotier restart - keep enable flag across stop/start */
+	int zerotier_enable = nvram_get_int("zerotier_enable");
 	stop_zerotier();
-	start_zerotier();
+	if (zerotier_enable == 1)
+		eval("/usr/bin/zerotier.sh","start");
 }
 #endif
 

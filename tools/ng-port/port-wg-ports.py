@@ -24,13 +24,14 @@ FILES = {
 }
 
 DEFAULT_PORTS = ""
+DEFAULT_POOL = ["2408", "500", "1701", "4500", "7152"]
 OLD_PORT_LISTS = ["2408 500 1701 4500 7152", "7152 2408 500 1701 4500"]
 
 APPLY_FUNC = r'''
 # ng-port: wg ports from nvram
 apply_ports_list()
 {
-    local ports new idx n p found src
+    local ports new idx n p found src seen
 
     ports=$(nvram get vpnc_wg_ports | tr -s ' ,;\t\r\n' '\n' | awk '
         /^[0-9]+$/ {
@@ -41,12 +42,22 @@ apply_ports_list()
     if [ -n "$ports" ]; then
         src="vpnc_wg_ports"
     else
-        case "$PEER_PORT" in
-            ''|*[!0-9]*) return 0 ;;
-        esac
-        [ "$PEER_PORT" -ge 1 ] && [ "$PEER_PORT" -le 65535 ] || return 0
-        ports="$PEER_PORT"
-        src="config port"
+        seen=" "
+        ports=""
+        for p in $PEER_PORT 2408 500 1701 4500 7152; do
+            case "$p" in
+                ''|*[!0-9]*) continue ;;
+            esac
+            [ "$p" -ge 1 ] && [ "$p" -le 65535 ] || continue
+            case "$seen" in
+                *" $p "*) continue ;;
+            esac
+            seen="$seen$p "
+            ports="${ports:+$ports
+}$p"
+        done
+        [ -n "$ports" ] || return 0
+        src="config port + defaults"
     fi
 
     new=$(cat "$PORT_LIST" 2>/dev/null)
@@ -89,7 +100,33 @@ UI_ROW = '''                                <tr>
                                 </tr>
 '''
 
-JS_FUNC = '''function valid_wg_ports(value) {
+JS_DEFAULT_FUNC = '''var WG_PORTS_POOL = [@POOL@];
+
+function wg_ports_default() {
+	var port = document.form.vpnc_wg_peer_port ? document.form.vpnc_wg_peer_port.value.trim() : '';
+	var list = [];
+
+	if (port && /^[0-9]+$/.test(port))
+		list.push(port);
+
+	for (var i = 0; i < WG_PORTS_POOL.length; i++) {
+		if (WG_PORTS_POOL[i] !== port)
+			list.push(WG_PORTS_POOL[i]);
+	}
+
+	return list.join(' ');
+}
+
+function update_wg_ports_placeholder() {
+	if (document.form.vpnc_wg_ports)
+		document.form.vpnc_wg_ports.placeholder = wg_ports_default();
+}
+
+'''
+JS_DEFAULT_FUNC = JS_DEFAULT_FUNC.replace(
+    "@POOL@", ", ".join('"%s"' % p for p in DEFAULT_POOL))
+
+JS_VALID_FUNC = '''function valid_wg_ports(value) {
 	var list = value.replace(/[,;\\s]+/g, ' ').replace(/^\\s+|\\s+$/g, '');
 	if (list === '')
 		return true;
@@ -105,6 +142,8 @@ JS_FUNC = '''function valid_wg_ports(value) {
 }
 
 '''
+
+JS_FUNC = JS_DEFAULT_FUNC + JS_VALID_FUNC
 
 def storage_block(ports_text):
     body = ""
@@ -300,13 +339,45 @@ else:
     else:
         print("НЕ НАЙДЕНО   vpncli.asp: заголовок AmneziaWG_Params")
 
-if "function valid_wg_ports(" in s:
-    print("уже есть     vpncli.asp: valid_wg_ports()")
-elif "function validForm(){" in s:
-    s = s.replace("function validForm(){", JS_FUNC + "function validForm(){", 1)
-    print("сделано      vpncli.asp: valid_wg_ports()")
+if "function wg_ports_default(" not in s:
+    if "function valid_wg_ports(" in s:
+        s = s.replace("function valid_wg_ports(", JS_DEFAULT_FUNC + "function valid_wg_ports(", 1)
+        print("сделано      vpncli.asp: wg_ports_default()/placeholder")
+    elif "function validForm(){" in s:
+        s = s.replace("function validForm(){", JS_FUNC + "function validForm(){", 1)
+        print("сделано      vpncli.asp: wg_ports_default()/valid_wg_ports()")
+    else:
+        print("НЕ НАЙДЕНО   vpncli.asp: validForm()")
 else:
-    print("НЕ НАЙДЕНО   vpncli.asp: validForm()")
+    print("уже есть     vpncli.asp: wg_ports_default()")
+
+old = "\tshow_footer();\n"
+if "\tshow_footer();\n\tupdate_wg_ports_placeholder();\n" in s:
+    print("уже есть     vpncli.asp: вызов placeholder в initial()")
+elif old in s:
+    s = s.replace(old, "\tshow_footer();\n\tupdate_wg_ports_placeholder();\n", 1)
+    print("сделано      vpncli.asp: вызов placeholder в initial()")
+else:
+    print("НЕ НАЙДЕНО   vpncli.asp: show_footer()")
+
+old = "\t\tif (settings.dns) document.form.vpnc_wg_if_dns.value = settings.dns;\n"
+if "if (settings.dns) document.form.vpnc_wg_if_dns.value = settings.dns;\n\t\tupdate_wg_ports_placeholder();\n" in s:
+    print("уже есть     vpncli.asp: обновление placeholder после импорта")
+elif old in s:
+    s = s.replace(old, old + "\t\tupdate_wg_ports_placeholder();\n", 1)
+    print("сделано      vpncli.asp: обновление placeholder после импорта")
+else:
+    print("НЕ НАЙДЕНО   vpncli.asp: блок settings.dns")
+
+old = '<input type="text" maxlength="5" size="5" name="vpnc_wg_peer_port" class="input" value="<% nvram_get_x("", "vpnc_wg_peer_port"); %>" onkeypress="return is_number(this,event);">'
+new = old[:-1] + ' oninput="update_wg_ports_placeholder();">'
+if new in s:
+    print("уже есть     vpncli.asp: oninput у vpnc_wg_peer_port")
+elif old in s:
+    s = s.replace(old, new, 1)
+    print("сделано      vpncli.asp: oninput у vpnc_wg_peer_port")
+else:
+    print("НЕ НАЙДЕНО   vpncli.asp: поле vpnc_wg_peer_port")
 
 old = '\t\tif (found_app_awg()) {\n\t\t\tif(!validate_range(document.form.vpnc_awg_jc, 0, 128)) {\n'
 if "valid_wg_ports(document.form.vpnc_wg_ports.value)" in s:

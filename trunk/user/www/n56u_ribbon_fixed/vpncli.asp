@@ -53,6 +53,7 @@ function initial(){
 	show_banner(0);
 	show_menu(4, -1, 0);
 	show_footer();
+	update_wg_ports_placeholder();
 
 	if (!found_app_ovpn())
 		document.form.vpnc_type.remove(2);
@@ -143,6 +144,28 @@ function valid_rlan_subnet(oa, om){
 	oa.value = r_str;
 
 	return true;
+}
+
+var WG_PORTS_POOL = ["2408", "500", "1701", "4500", "7152"];
+
+function wg_ports_default() {
+	var port = document.form.vpnc_wg_peer_port ? document.form.vpnc_wg_peer_port.value.trim() : '';
+	var list = [];
+
+	if (port && /^[0-9]+$/.test(port))
+		list.push(port);
+
+	for (var i = 0; i < WG_PORTS_POOL.length; i++) {
+		if (WG_PORTS_POOL[i] !== port)
+			list.push(WG_PORTS_POOL[i]);
+	}
+
+	return list.join(' ');
+}
+
+function update_wg_ports_placeholder() {
+	if (document.form.vpnc_wg_ports)
+		document.form.vpnc_wg_ports.placeholder = wg_ports_default();
 }
 
 function valid_wg_ports(value) {
@@ -711,6 +734,7 @@ function wg_conf_import() {
 		if (settings.persistentkeepalive) document.form.vpnc_wg_peer_keepalive.value = settings.persistentkeepalive;
 		if (settings.allowedips) document.form.vpnc_wg_peer_allowedips.value = settings.allowedips;
 		if (settings.dns) document.form.vpnc_wg_if_dns.value = settings.dns;
+		update_wg_ports_placeholder();
 
 		if (found_app_awg()) {
 			loadJSON('amneziawg.json')
@@ -1077,7 +1101,7 @@ function vpnc_access_control() {
                                             <tr>
                                                 <th><#OVPN_Port#></th>
                                                 <td>
-                                                    <input type="text" maxlength="5" size="5" name="vpnc_wg_peer_port" class="input" value="<% nvram_get_x("", "vpnc_wg_peer_port"); %>" onkeypress="return is_number(this,event);">
+                                                    <input type="text" maxlength="5" size="5" name="vpnc_wg_peer_port" class="input" value="<% nvram_get_x("", "vpnc_wg_peer_port"); %>" onkeypress="return is_number(this,event);" oninput="update_wg_ports_placeholder();">
                                                     &nbsp;<span style="color:#888;">[ 51820 ]</span>
                                                 </td>
                                             </tr>

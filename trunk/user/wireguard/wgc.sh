@@ -353,7 +353,7 @@ rotate_endpoint()
 # ng-port: wg ports from nvram
 apply_ports_list()
 {
-    local ports new idx n p found src
+    local ports new idx n p found src seen
 
     ports=$(nvram get vpnc_wg_ports | tr -s ' ,;\t\r\n' '\n' | awk '
         /^[0-9]+$/ {
@@ -364,12 +364,22 @@ apply_ports_list()
     if [ -n "$ports" ]; then
         src="vpnc_wg_ports"
     else
-        case "$PEER_PORT" in
-            ''|*[!0-9]*) return 0 ;;
-        esac
-        [ "$PEER_PORT" -ge 1 ] && [ "$PEER_PORT" -le 65535 ] || return 0
-        ports="$PEER_PORT"
-        src="config port"
+        seen=" "
+        ports=""
+        for p in $PEER_PORT 2408 500 1701 4500 7152; do
+            case "$p" in
+                ''|*[!0-9]*) continue ;;
+            esac
+            [ "$p" -ge 1 ] && [ "$p" -le 65535 ] || continue
+            case "$seen" in
+                *" $p "*) continue ;;
+            esac
+            seen="$seen$p "
+            ports="${ports:+$ports
+}$p"
+        done
+        [ -n "$ports" ] || return 0
+        src="config port + defaults"
     fi
 
     new=$(cat "$PORT_LIST" 2>/dev/null)

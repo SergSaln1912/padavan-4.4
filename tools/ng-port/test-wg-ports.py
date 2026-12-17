@@ -75,6 +75,14 @@ FILES = {
     ),
     "trunk/user/www/n56u_ribbon_fixed/vpncli.asp": (
         '<script>\n'
+        'function initial(){\n'
+        '\tshow_footer();\n'
+        '}\n'
+        '\n'
+        'function wg_conf_import() {\n'
+        '\t\tif (settings.dns) document.form.vpnc_wg_if_dns.value = settings.dns;\n'
+        '}\n'
+        '\n'
         'function validForm(){\n'
         '\tvar mode = document.form.vpnc_type.value;\n'
         '\tif (mode == "3") {\n'
@@ -91,6 +99,7 @@ FILES = {
         '                                    <th colspan="2" style="background-color: #E3E3E3;"><#AmneziaWG_Params#></th>\n'
         '                                </tr>\n'
         '</table>\n'
+        '<input type="text" maxlength="5" size="5" name="vpnc_wg_peer_port" class="input" value="<% nvram_get_x("", "vpnc_wg_peer_port"); %>" onkeypress="return is_number(this,event);">\n'
     ),
     "trunk/user/www/dict/EN.footer": 'VPNC_WG_KeepAlive=Persistent keep alive\nVPNC_WG_UseDNS=Use DNS addresses from client settings:\n',
     "trunk/user/www/dict/RU.dict": 'VPNC_WG_KeepAlive=Постоянное соединение\nVPNC_WG_UseDNS=Использовать адреса DNS из настроек клиента:\n',
@@ -145,11 +154,11 @@ def main():
             fails.append("нет apply_ports_list в wgc.sh")
         if "        wg_if_init\n        apply_ports_list\n        connect_wg\n" not in wgc:
             fails.append("apply_ports_list не вызывается перед connect_wg")
-        if 'ports="$PEER_PORT"' not in wgc or 'src="config port"' not in wgc:
-            fails.append("apply_ports_list не использует порт из конфига при пустом списке")
+        if 'for p in $PEER_PORT 2408 500 1701 4500 7152;' not in wgc or 'src="config port + defaults"' not in wgc:
+            fails.append("apply_ports_list не строит дефолтный список из порта конфига + остальных")
         if "nvram settmp wg_ep_idx_t=$((n - 1))" not in wgc:
             fails.append("apply_ports_list не ставит индекс на конец списка, если текущего порта нет")
-        if "switched to" in wgc:
+        if "current port not in list, switched to" in wgc:
             fails.append("apply_ports_list не должен подменять текущий порт конфига")
         if "port rotated, restart scheduled" not in wgc:
             fails.append("нет ротации после неудачной пробы трафика")
@@ -161,6 +170,14 @@ def main():
             fails.append("нет поля vpnc_wg_ports в vpncli.asp")
         if 'placeholder="<% nvram_get_x("", "vpnc_wg_peer_port"); %>"' not in asp:
             fails.append("нет placeholder с портом из конфига в vpncli.asp")
+        if 'WG_PORTS_POOL = ["2408", "500", "1701", "4500", "7152"]' not in asp:
+            fails.append("нет пула остальных портов в vpncli.asp")
+        if "function wg_ports_default(" not in asp or "function update_wg_ports_placeholder(" not in asp:
+            fails.append("нет функций дефолтного списка в vpncli.asp")
+        if asp.count("update_wg_ports_placeholder();") < 3:
+            fails.append("placeholder не обновляется в initial()/импорте конфига")
+        if 'oninput="update_wg_ports_placeholder();"' not in asp:
+            fails.append("placeholder не обновляется при смене vpnc_wg_peer_port")
         if "function valid_wg_ports(" not in asp or "valid_wg_ports(document.form.vpnc_wg_ports.value)" not in asp:
             fails.append("нет проверки списка портов в vpncli.asp")
         if "VPNC_WG_PortsList=Ports to rotate" not in en or "VPNC_WG_PortsList_Invalid=" not in en:

@@ -350,6 +350,42 @@ rotate_endpoint()
     return 0
 }
 
+# ng-port: wg ports from nvram
+apply_ports_list()
+{
+    local ports new idx n p found
+
+    ports=$(nvram get vpnc_wg_ports | tr -s ' ,;\t\r\n' '\n' | awk '
+        /^[0-9]+$/ {
+            p = $1 + 0
+            if (p >= 1 && p <= 65535 && !seen[p]++) print p
+        }')
+    [ -n "$ports" ] || return 0
+
+    new=$(cat "$PORT_LIST" 2>/dev/null)
+    [ "$new" = "$ports" ] && return 0
+
+    printf '%s\n' "$ports" > "$PORT_LIST" || return 1
+
+    idx=0
+    n=0
+    found=0
+    for p in $ports; do
+        if [ "$p" = "$PEER_PORT" ]; then
+            idx=$n
+            found=1
+            break
+        fi
+        n=$((n + 1))
+    done
+    [ "$found" = "1" ] || idx=$((n - 1))
+    nvram settmp wg_ep_idx_t=$idx
+    nvram settmp wg_ep_rotated_t=0
+
+    log "ports list updated from vpnc_wg_ports"
+    return 0
+}
+
 connect_wg()
 {
     # $1 reconnect
@@ -535,6 +571,7 @@ start_wg()
 
         ipset_create
         wg_if_init
+        apply_ports_list
         connect_wg
         add_route
         wg_setdns

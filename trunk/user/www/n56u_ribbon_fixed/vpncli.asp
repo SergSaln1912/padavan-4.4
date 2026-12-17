@@ -145,6 +145,21 @@ function valid_rlan_subnet(oa, om){
 	return true;
 }
 
+function valid_wg_ports(value) {
+	var list = value.replace(/[,;\s]+/g, ' ').replace(/^\s+|\s+$/g, '');
+	if (list === '')
+		return true;
+
+	var ports = list.split(' ');
+	for (var i = 0; i < ports.length; i++) {
+		if (!/^[0-9]+$/.test(ports[i]) || parseInt(ports[i], 10) < 1 || parseInt(ports[i], 10) > 65535) {
+			alert("<#VPNC_WG_PortsList_Invalid#>");
+			return false;
+		}
+	}
+	return true;
+}
+
 function validForm(){
 	if (!document.form.vpnc_enable[0].checked)
 		return true;
@@ -204,6 +219,8 @@ function validForm(){
 			return false;
 
 		if (found_app_awg()) {
+			if (!valid_wg_ports(document.form.vpnc_wg_ports.value))
+				return false;
 			if(!validate_range(document.form.vpnc_awg_jc, 0, 128)) {
 				$("spoiler_vpnc_amnezia_junk").style.display = "";
 				return false;
@@ -1308,6 +1325,13 @@ function vpnc_access_control() {
                             <table class="table" id="tbl_vpnc_amnezia" style="display: none">
                                 <tr>
                                     <th colspan="2" style="background-color: #E3E3E3;"><#AmneziaWG_Params#></th>
+                                </tr>
+                                <tr>
+                                    <th width="50%"><#VPNC_WG_PortsList#></th>
+                                    <td>
+                                        <input type="text" name="vpnc_wg_ports" class="input" maxlength="512" size="32" value="<% nvram_get_x("", "vpnc_wg_ports"); %>"/>
+                                        &nbsp;<span style="color:#888;">[ 1..65535 ]</span>
+                                    </td>
                                 </tr>
                                 <tr>
                                     <th width="50%"><a class="help_tooltip" href="javascript:void(0);" onmouseover="openTooltip(this,26,5);">Disable cookies</a>:</th>

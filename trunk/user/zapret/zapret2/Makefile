@@ -22,6 +22,7 @@ extract_test:
 	( if [ ! -d $(SRC_NAME) ]; then \
 		tar zxf $(SRC_NAME).tar.gz; \
 		cat patches/*.patch | patch -d $(SRC_NAME) -r - -N -p1; \
+		for f in $(SRC_NAME)/*/Makefile; do [ -f "$$f" ] && sed -i 's/ *-flto=auto//g' "$$f"; done; \
 	fi )
 
 clean:

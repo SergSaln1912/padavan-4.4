@@ -94,6 +94,9 @@ add_join() {
 
 
 rules() {
+	# без заданной сети zt-интерфейса не будет — правила не нужны
+	[ -n "$(nvram get zerotier_id)" ] || return 0
+
 	zt_wait=0
 	while [ "$(ifconfig | grep zt | awk '{print $1}')" = "" ]; do
 		zt_wait=$((zt_wait + 1))

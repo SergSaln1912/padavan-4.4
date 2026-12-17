@@ -783,11 +783,6 @@ EOF_AWG
 EOF_AWG
 			chmod 644 "$dir_storage/vpnc_exclude_network.list"
 		fi
-		if [ ! -f "$dir_storage/wg_ports.list" ] ; then
-			cat > "$dir_storage/wg_ports.list" <<'EOF_AWG'
-EOF_AWG
-			chmod 644 "$dir_storage/wg_ports.list"
-		fi
 	fi
 	# create ipset files (ng-port: ipset)
 	if [ -d "/usr/share/ipset" ]; then

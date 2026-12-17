@@ -53,7 +53,6 @@ function initial(){
 	show_banner(0);
 	show_menu(4, -1, 0);
 	show_footer();
-	update_wg_ports_placeholder();
 
 	if (!found_app_ovpn())
 		document.form.vpnc_type.remove(2);
@@ -146,43 +145,6 @@ function valid_rlan_subnet(oa, om){
 	return true;
 }
 
-var WG_PORTS_POOL = ["2408", "500", "1701", "4500", "7152"];
-
-function wg_ports_default() {
-	var port = document.form.vpnc_wg_peer_port ? document.form.vpnc_wg_peer_port.value.trim() : '';
-	var list = [];
-
-	if (port && /^[0-9]+$/.test(port))
-		list.push(port);
-
-	for (var i = 0; i < WG_PORTS_POOL.length; i++) {
-		if (WG_PORTS_POOL[i] !== port)
-			list.push(WG_PORTS_POOL[i]);
-	}
-
-	return list.join(' ');
-}
-
-function update_wg_ports_placeholder() {
-	if (document.form.vpnc_wg_ports)
-		document.form.vpnc_wg_ports.placeholder = wg_ports_default();
-}
-
-function valid_wg_ports(value) {
-	var list = value.replace(/[,;\s]+/g, ' ').replace(/^\s+|\s+$/g, '');
-	if (list === '')
-		return true;
-
-	var ports = list.split(' ');
-	for (var i = 0; i < ports.length; i++) {
-		if (!/^[0-9]+$/.test(ports[i]) || parseInt(ports[i], 10) < 1 || parseInt(ports[i], 10) > 65535) {
-			alert("<#VPNC_WG_PortsList_Invalid#>");
-			return false;
-		}
-	}
-	return true;
-}
-
 function validForm(){
 	if (!document.form.vpnc_enable[0].checked)
 		return true;
@@ -242,8 +204,6 @@ function validForm(){
 			return false;
 
 		if (found_app_awg()) {
-			if (!valid_wg_ports(document.form.vpnc_wg_ports.value))
-				return false;
 			if(!validate_range(document.form.vpnc_awg_jc, 0, 128)) {
 				$("spoiler_vpnc_amnezia_junk").style.display = "";
 				return false;
@@ -734,7 +694,6 @@ function wg_conf_import() {
 		if (settings.persistentkeepalive) document.form.vpnc_wg_peer_keepalive.value = settings.persistentkeepalive;
 		if (settings.allowedips) document.form.vpnc_wg_peer_allowedips.value = settings.allowedips;
 		if (settings.dns) document.form.vpnc_wg_if_dns.value = settings.dns;
-		update_wg_ports_placeholder();
 
 		if (found_app_awg()) {
 			loadJSON('amneziawg.json')
@@ -1101,7 +1060,7 @@ function vpnc_access_control() {
                                             <tr>
                                                 <th><#OVPN_Port#></th>
                                                 <td>
-                                                    <input type="text" maxlength="5" size="5" name="vpnc_wg_peer_port" class="input" value="<% nvram_get_x("", "vpnc_wg_peer_port"); %>" onkeypress="return is_number(this,event);" oninput="update_wg_ports_placeholder();">
+                                                    <input type="text" maxlength="5" size="5" name="vpnc_wg_peer_port" class="input" value="<% nvram_get_x("", "vpnc_wg_peer_port"); %>" onkeypress="return is_number(this,event);">
                                                     &nbsp;<span style="color:#888;">[ 51820 ]</span>
                                                 </td>
                                             </tr>
@@ -1349,13 +1308,6 @@ function vpnc_access_control() {
                             <table class="table" id="tbl_vpnc_amnezia" style="display: none">
                                 <tr>
                                     <th colspan="2" style="background-color: #E3E3E3;"><#AmneziaWG_Params#></th>
-                                </tr>
-                                <tr>
-                                    <th width="50%"><#VPNC_WG_PortsList#></th>
-                                    <td>
-                                        <input type="text" name="vpnc_wg_ports" class="input" maxlength="512" size="32" value="<% nvram_get_x("", "vpnc_wg_ports"); %>" placeholder="<% nvram_get_x("", "vpnc_wg_peer_port"); %>"/>
-                                        &nbsp;<span style="color:#888;">[ 1..65535 ]</span>
-                                    </td>
                                 </tr>
                                 <tr>
                                     <th width="50%"><a class="help_tooltip" href="javascript:void(0);" onmouseover="openTooltip(this,26,5);">Disable cookies</a>:</th>

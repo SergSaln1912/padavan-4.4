@@ -311,104 +311,6 @@ log_success_connect()
     nvram settmp wg_dns_fallback_t=	# ng-port: awg probe
 }
 
-# ng-port: rotate endpoint (ports only)
-PORT_LIST="/etc/storage/wg_ports.list"
-PORT_HOLD=300
-
-rotate_endpoint()
-{
-    [ -s "$PORT_LIST" ] || return 1
-
-    local now last total idx line
-    now=$(date +%s)
-    last=$(nvram get wg_ep_rotated_t)
-    [ "$last" ] || last=0
-    [ "$((now - last))" -lt "$PORT_HOLD" ] && return 1
-
-    total=$(grep -cve '^[[:space:]]*\(#\|$\)' "$PORT_LIST")
-    [ "$total" -gt 0 ] || return 1
-
-    idx=$(nvram get wg_ep_idx_t)
-    [ "$idx" ] || idx=0
-    idx=$(( (idx + 1) % total ))
-    line=$(grep -ve '^[[:space:]]*\(#\|$\)' "$PORT_LIST" | sed -n "$((idx + 1))p")
-    [ -n "$line" ] || return 1
-
-    case "$line" in
-        ''|*[!0-9]*) return 1 ;;
-    esac
-    [ "$line" -ge 1 ] && [ "$line" -le 65535 ] || return 1
-    [ "$line" = "$PEER_PORT" ] && return 1
-
-    PEER_PORT="$line"
-    nvram set vpnc_wg_peer_port="$PEER_PORT"
-    nvram commit
-    nvram settmp wg_ep_idx_t=$idx
-    nvram settmp wg_ep_rotated_t=$now
-
-    log "endpoint port rotated to $PEER_PORT (address $PEER_ENDPOINT unchanged)"
-    return 0
-}
-
-# ng-port: wg ports from nvram
-apply_ports_list()
-{
-    local ports new idx n p found src seen
-
-    ports=$(nvram get vpnc_wg_ports | tr -s ' ,;\t\r\n' '\n' | awk '
-        /^[0-9]+$/ {
-            p = $1 + 0
-            if (p >= 1 && p <= 65535 && !seen[p]++) print p
-        }')
-
-    if [ -n "$ports" ]; then
-        src="vpnc_wg_ports"
-    else
-        seen=" "
-        ports=""
-        for p in $PEER_PORT 2408 500 1701 4500 7152; do
-            case "$p" in
-                ''|*[!0-9]*) continue ;;
-            esac
-            [ "$p" -ge 1 ] && [ "$p" -le 65535 ] || continue
-            case "$seen" in
-                *" $p "*) continue ;;
-            esac
-            seen="$seen$p "
-            ports="${ports:+$ports
-}$p"
-        done
-        [ -n "$ports" ] || return 0
-        src="config port + defaults"
-    fi
-
-    new=$(cat "$PORT_LIST" 2>/dev/null)
-    if [ "$new" != "$ports" ]; then
-        printf '%s\n' "$ports" > "$PORT_LIST" || return 1
-        log "ports list updated from $src"
-    fi
-
-    idx=0
-    n=0
-    found=0
-    for p in $ports; do
-        if [ "$p" = "$PEER_PORT" ]; then
-            idx=$n
-            found=1
-            break
-        fi
-        n=$((n + 1))
-    done
-
-    if [ "$found" = "1" ]; then
-        nvram settmp wg_ep_idx_t=$idx
-    else
-        nvram settmp wg_ep_idx_t=$((n - 1))
-    fi
-
-    return 0
-}
-
 connect_wg()
 {
     # $1 reconnect
@@ -422,13 +324,6 @@ connect_wg()
             return 0
         else
             log_unable_connect
-            if rotate_endpoint; then
-                setconf_wg $1
-                if check_connection_status; then
-                    log_success_connect
-                    return 0
-                fi
-            fi
             return 1
         fi
     fi
@@ -540,12 +435,7 @@ check_connected()
             log "probe failed ($pf/$PROBE_TRIES)"
             [ "$pf" -ge "$DNS_FAILS" ] && dns_fallback
             if [ "$pf" -ge "$PROBE_TRIES" ]; then
-                # ng-port: rotate port on probe failure
-                if rotate_endpoint; then
-                    log "tunnel does not pass traffic while handshake is fresh, port rotated, restart scheduled"
-                else
-                    log "tunnel does not pass traffic while handshake is fresh, restart scheduled"
-                fi
+                log "tunnel does not pass traffic while handshake is fresh, restart scheduled"
                 nvram settmp wg_need_restart_t=1
                 return 1
             fi
@@ -599,7 +489,6 @@ start_wg()
 
         ipset_create
         wg_if_init
-        apply_ports_list
         connect_wg
         add_route
         wg_setdns

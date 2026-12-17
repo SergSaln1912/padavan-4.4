@@ -89,57 +89,85 @@ start_instance() {
 }
 
 add_join() {
-		touch $config_path/networks.d/$1.conf
+	# ng-port: zerotier fix - keep only networks listed in zerotier_id
+	ids="$*"
+	[ -n "$ids" ] || ids="$(nvram get zerotier_id)"
+	ids=$(echo "$ids" | tr -s ' ,' ' ')
+
+	for f in "$config_path"/networks.d/*.conf; do
+		[ -e "$f" ] || continue
+		id="${f##*/}"
+		id="${id%.conf}"
+		case " $ids " in
+			*" $id "*) ;;
+			*) rm -f "$f" ;;
+		esac
+	done
+
+	for id in $ids; do
+		[ -n "$id" ] && touch "$config_path/networks.d/$id.conf"
+	done
 }
 
 
 rules() {
-	# без заданной сети zt-интерфейса не будет — правила не нужны
+	# ng-port: zerotier fix - rules for every zt interface
 	[ -n "$(nvram get zerotier_id)" ] || return 0
 
 	zt_wait=0
-	while [ "$(ifconfig | grep zt | awk '{print $1}')" = "" ]; do
+	while [ -z "$(ifconfig | awk '$1 ~ /^zt/ {print $1}')" ]; do
 		zt_wait=$((zt_wait + 1))
 		[ "$zt_wait" -ge 20 ] && { logger -t "zerotier" "zt interface not found, skip rules"; return 0; }
 		sleep 1
 	done
-	nat_enable=$(nvram get zerotier_nat)
-	zt0=$(ifconfig | grep zt | awk '{print $1}')
-	logger -t "zerotier" "zt interface $zt0 is started!"
-	del_rules
-	iptables -A INPUT -i $zt0 -j ACCEPT
-	iptables -A FORWARD -i $zt0 -o $zt0 -j ACCEPT
-	iptables -A FORWARD -i $zt0 -j ACCEPT
-	if [ $nat_enable -eq 1 ]; then
-		iptables -t nat -A POSTROUTING -o $zt0 -j MASQUERADE
-		rt_wait=0
-		while [ "$(ip route | grep "dev $zt0  proto kernel" | awk '{print $1}')" = "" ]; do
-		    rt_wait=$((rt_wait + 1))
-		    [ "$rt_wait" -ge 15 ] && { logger -t "zerotier" "no route on $zt0, skip NAT rules"; return 0; }
-		    sleep 1
-		done
-		ip_segment="$(ip route | grep "dev $zt0  proto kernel" | awk '{print $1}')"
-		iptables -t nat -A POSTROUTING -s $ip_segment -j MASQUERADE
-		zero_route "add"
-	fi
 
+	nat_enable=$(nvram get zerotier_nat)
+	for zt0 in $(ifconfig | awk '$1 ~ /^zt/ {print $1}'); do
+		logger -t "zerotier" "zt interface $zt0 is started!"
+		del_rules_if "$zt0"
+		iptables -A INPUT -i "$zt0" -j ACCEPT
+		iptables -A FORWARD -i "$zt0" -o "$zt0" -j ACCEPT
+		iptables -A FORWARD -i "$zt0" -j ACCEPT
+		if [ "$nat_enable" = "1" ]; then
+			iptables -t nat -A POSTROUTING -o "$zt0" -j MASQUERADE
+			rt_wait=0
+			ip_segment=""
+			while [ -z "$ip_segment" ]; do
+				ip_segment=$(ip route | awk -v d="$zt0" '$2=="dev" && $3==d && $4=="proto" && $5=="kernel" {print $1; exit}')
+				[ -n "$ip_segment" ] && break
+				rt_wait=$((rt_wait + 1))
+				[ "$rt_wait" -ge 15 ] && break
+				sleep 1
+			done
+			if [ -n "$ip_segment" ]; then
+				iptables -t nat -A POSTROUTING -s "$ip_segment" -j MASQUERADE
+				zero_route "add"
+			else
+				logger -t "zerotier" "no route on $zt0, skip NAT rules"
+			fi
+		fi
+	done
 }
 
 
+del_rules_if() {
+	# ng-port: zerotier fix - remove rules for one zt interface
+	iface="$1"
+	[ -n "$iface" ] || return 0
+	ip_segment=$(ip route | awk -v d="$iface" '$2=="dev" && $3==d && $4=="proto" && $5=="kernel" {print $1; exit}')
+	iptables -D INPUT -i "$iface" -j ACCEPT 2>/dev/null
+	iptables -D FORWARD -i "$iface" -o "$iface" -j ACCEPT 2>/dev/null
+	iptables -D FORWARD -i "$iface" -j ACCEPT 2>/dev/null
+	iptables -t nat -D POSTROUTING -o "$iface" -j MASQUERADE 2>/dev/null
+	[ -n "$ip_segment" ] && iptables -t nat -D POSTROUTING -s "$ip_segment" -j MASQUERADE 2>/dev/null
+	return 0
+}
+
 del_rules() {
-	zt0=$(ifconfig | grep zt | awk '{print $1}')
-	[ -n "$zt0" ] || return 0
-	ip_segment=`ip route | grep "dev $zt0  proto kernel" | awk '{print $1}'`
-	[ -n "$ip_segment" ] || return 0
-	[ -n "$zt0" ] || return 0
-#	iptables -D FORWARD -i $zt0 -j ACCEPT 2>/dev/null
-#	iptables -D FORWARD -o $zt0 -j ACCEPT 2>/dev/null
-#	iptables -D FORWARD -i $zt0 -o $zt0 -j ACCEPT
-	iptables -D INPUT -i $zt0 -j ACCEPT 2>/dev/null
-	iptables -D FORWARD -i $zt0 -o $zt0 -j ACCEPT 2>/dev/null
-	iptables -D FORWARD -i $zt0 -j ACCEPT 2>/dev/null
-	iptables -t nat -D POSTROUTING -o $zt0 -j MASQUERADE 2>/dev/null
-	iptables -t nat -D POSTROUTING -s $ip_segment -j MASQUERADE 2>/dev/null
+	# ng-port: zerotier fix - all zt interfaces
+	for iface in $(ifconfig | awk '$1 ~ /^zt/ {print $1}'); do
+		del_rules_if "$iface"
+	done
 }
 
 zero_route() {
@@ -184,7 +212,9 @@ kill_z() {
 }
 stop_zero() {
 	del_rules
-	zero_route "del"
+	for zt0 in $(ifconfig | awk '$1 ~ /^zt/ {print $1}'); do
+		zero_route "del"
+	done
 	kill_z
 	# keep identity and networks: otherwise the node gets a new ID
 }
@@ -260,6 +290,15 @@ start)
 stop)
 	stop_zero
 	;;
+refresh)
+	if [ "$(nvram get zerotier_enable)" = "1" ]; then
+		if [ -n "$(pidof zerotier-one)" ]; then
+			rules
+		else
+			start_zero
+		fi
+	fi
+	;;
 apply)
 	if [ "$(nvram get zerotier_enable)" = "1" ]; then
 		start_zero
@@ -268,6 +307,6 @@ apply)
 	fi
 	;;
 *)
-	echo "usage: $0 start|stop|apply"
+	echo "usage: $0 start|stop|refresh|apply"
 	;;
 esac
